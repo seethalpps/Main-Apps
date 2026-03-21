@@ -691,7 +691,6 @@ class _HomepageState extends State<Homepage>
   Widget _legendDot(Color color, String label, {Color? textColor}) {
     return Row(
       children: [
-<<<<<<< HEAD
         Container(
           width: 8,
           height: 8,
@@ -706,33 +705,6 @@ class _HomepageState extends State<Homepage>
             fontWeight: FontWeight.w600,
           ),
         ),
-=======
-        _buildActionBtn(Icons.people, "Patients", Colors.blue, () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (context) => const Parentlist()),
-          );
-        }),
-        _buildActionBtn(Icons.chat_bubble, "Messages", Colors.orange, () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (context) => const ChatList()),
-          );
-        }),
-        _buildActionBtn(Icons.insert_chart, "Reports", Colors.green, () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (context) => const ReportChart()),
-          );
-        }),
-        _buildActionBtn(Icons.videocam, "Appointments", Colors.red, () {
-          // 2. Navigation to Appointments page
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (context) => const Myappointments()),
-          );
-        }),
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
       ],
     );
   }

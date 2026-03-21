@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:psychologist_app/childprofile.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:intl/intl.dart';
 
@@ -19,7 +20,7 @@ class Viewparent extends StatefulWidget {
 class _ViewparentState extends State<Viewparent> {
   final SupabaseClient supabase = Supabase.instance.client;
 
-  List<dynamic> childrens = [];
+  Map<String, dynamic>? child;
   List<dynamic> pastAppointments = [];
 
   bool _isLoading = true;
@@ -33,34 +34,16 @@ class _ViewparentState extends State<Viewparent> {
     _fetchDetails();
   }
 
-  String _calculateAge(String? dobString) {
-    if (dobString == null || dobString.isEmpty) return 'N/A';
-    try {
-      DateTime dob = DateTime.parse(dobString);
-      DateTime now = DateTime.now();
-
-      int age = now.year - dob.year;
-
-      if (now.month < dob.month ||
-          (now.month == dob.month && now.day < dob.day)) {
-        age--;
-      }
-
-      return "$age Years";
-    } catch (e) {
-      return 'N/A';
-    }
-  }
-
   Future<void> _fetchDetails() async {
     try {
       final parentId = widget.parentData['parent_id'].toString();
 
       final results = await Future.wait([
         supabase
-            .from('tbl_child')
-            .select('child_name, child_dob, child_notes')
-            .eq('parent_id', parentId),
+            .from('tbl_appointment')
+            .select('*')
+            .eq('appointment_id', widget.appointmentId)
+            .maybeSingle(),
         supabase
             .from('tbl_appointment')
             .select('appointment_date, appointment_time')
@@ -72,8 +55,8 @@ class _ViewparentState extends State<Viewparent> {
 
       if (mounted) {
         setState(() {
-          childrens = results[0];
-          pastAppointments = results[1];
+          child = results[0] as Map<String, dynamic>?;
+          pastAppointments = results[1] as List<dynamic>;
           _isLoading = false;
         });
       }
@@ -83,17 +66,14 @@ class _ViewparentState extends State<Viewparent> {
     }
   }
 
-  /// SEND NOTIFICATION TO PARENT
   Future<void> _sendNotification(String status) async {
     try {
       final parentId = widget.parentData['parent_id'];
-
       String title = status == '1' ? "Booking Accepted! 🎉" : "Booking Update";
       String message = status == '1'
           ? "Your appointment has been accepted by the psychologist."
           : "Your appointment has been rejected by the psychologist.";
 
-      // Matching the table structure for the NotificationPage
       await supabase.from('tbl_notification').insert({
         'parent_id': parentId,
         'notification_title': title,
@@ -101,41 +81,23 @@ class _ViewparentState extends State<Viewparent> {
         'is_read': false,
         'created_at': DateTime.now().toIso8601String(),
       });
-      
-      debugPrint("Notification successfully sent to parent.");
     } catch (e) {
       debugPrint("Notification error: $e");
     }
   }
 
-  /// UPDATE APPOINTMENT STATUS
   Future<void> _updateStatus(String status) async {
     setState(() => _isUpdating = true);
-
     try {
-      // 1. Update Appointment Table
       await supabase
           .from('tbl_appointment')
-          .update({
-            'appointment_status': status,
-          })
+          .update({'appointment_status': status})
           .eq('appointment_id', widget.appointmentId);
-
-      // 2. Send Notification Row
       await _sendNotification(status);
-
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              status == '1'
-                  ? "Appointment Accepted & Parent Notified"
-                  : "Appointment Declined",
-            ),
-            backgroundColor: status == '1' ? Colors.green : Colors.red,
-          ),
+          SnackBar(content: Text(status == '1' ? "Accepted" : "Declined")),
         );
-
         Navigator.pop(context, true);
       }
     } catch (e) {
@@ -150,7 +112,7 @@ class _ViewparentState extends State<Viewparent> {
       backgroundColor: Colors.white,
       appBar: AppBar(
         title: const Text(
-          "Parent Profile",
+          "Appointment Details",
           style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
         ),
         backgroundColor: Colors.white,
@@ -158,63 +120,120 @@ class _ViewparentState extends State<Viewparent> {
         iconTheme: const IconThemeData(color: Colors.black),
       ),
       body: _isLoading
-          ? Center(
-              child: CircularProgressIndicator(
-                color: primaryPurple,
-              ),
-            )
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildProfileHeader(),
-                  const Divider(height: 40),
-                  _buildSectionTitle("Contact Information"),
-                  _buildInfoTile(
-                    Icons.email_outlined,
-                    "Email",
-                    widget.parentData['parent_email'],
-                  ),
-                  _buildInfoTile(
-                    Icons.phone_outlined,
-                    "Contact",
-                    widget.parentData['parent_contact'],
-                  ),
-                  const SizedBox(height: 30),
-                  _buildSectionTitle("Child Details"),
-                  _buildChildrensList(),
-                  const SizedBox(height: 30),
-                  _buildSectionTitle("Previous Appointments"),
-                  _buildPastAppointments(),
-                  const SizedBox(height: 120), // Space for bottom buttons
-                ],
+          ? Center(child: CircularProgressIndicator(color: primaryPurple))
+          : RefreshIndicator(
+              onRefresh: _fetchDetails,
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildProfileHeader(),
+                    const Divider(height: 40),
+                    _buildSectionTitle("Contact Information"),
+                    _buildInfoTile(
+                      Icons.email_outlined,
+                      "Email",
+                      widget.parentData['parent_email'],
+                    ),
+                    _buildInfoTile(
+                      Icons.phone_outlined,
+                      "Contact",
+                      widget.parentData['parent_contact'],
+                    ),
+                    const SizedBox(height: 30),
+                    _buildSectionTitle("Appointment For"),
+                    _buildTargetChildCard(),
+                    const SizedBox(height: 30),
+                    _buildSectionTitle("Previous Appointments"),
+                    _buildPastAppointments(),
+                    const SizedBox(height: 120),
+                  ],
+                ),
               ),
             ),
       bottomSheet: _buildActionButtons(),
     );
   }
 
+  Widget _buildTargetChildCard() {
+    if (child == null) {
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.amber.shade50,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: const Text(
+          "Error: Could not find appointment details.",
+          style: TextStyle(color: Colors.orange),
+        ),
+      );
+    }
+
+    final String name = child!['child_name'] ?? "Unknown Child";
+
+    return Card(
+      color: const Color(0xFFFBF9FF),
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: Colors.grey.shade200),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => Childprofile(
+                childId: child!['child_id']?.toString() ?? '',
+                childName: child!['child_name'] ?? 'Unknown',
+              ),
+            ),
+          );
+        },
+        child: ListTile(
+          leading: CircleAvatar(
+            backgroundColor: primaryPurple.withOpacity(0.1),
+            child: Icon(Icons.child_care, color: primaryPurple),
+          ),
+          title: Text(
+            name,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          subtitle: Text(child!['appointment_notes'] ?? "No notes provided"),
+          trailing: const Icon(
+            Icons.arrow_forward_ios,
+            size: 14,
+            color: Colors.grey,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildProfileHeader() {
     final photo = widget.parentData['parent_photo'];
-    final bool hasValidPhoto =
-        photo != null && photo.toString().startsWith('http');
-
     return Center(
       child: Column(
         children: [
           CircleAvatar(
-            radius: 50,
+            radius: 45,
             backgroundColor: const Color(0xFFF1EEFA),
-            backgroundImage: hasValidPhoto ? NetworkImage(photo) : null,
-            child: !hasValidPhoto
-                ? Icon(Icons.person, size: 50, color: primaryPurple)
+            backgroundImage:
+                (photo != null && photo.toString().startsWith('http'))
+                ? NetworkImage(photo)
+                : null,
+            child: photo == null
+                ? Icon(Icons.person, size: 40, color: primaryPurple)
                 : null,
           ),
-          const SizedBox(height: 15),
+          const SizedBox(height: 12),
           Text(
-            widget.parentData['parent_name'] ?? "Unknown Parent",
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+            widget.parentData['parent_name'] ?? "Parent",
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
           ),
         ],
       ),
@@ -224,108 +243,44 @@ class _ViewparentState extends State<Viewparent> {
   Widget _buildInfoTile(IconData icon, String label, String? value) {
     return ListTile(
       contentPadding: EdgeInsets.zero,
-      leading: Icon(icon, color: primaryPurple),
+      leading: Icon(icon, color: primaryPurple, size: 20),
       title: Text(
         label,
         style: const TextStyle(color: Colors.grey, fontSize: 12),
       ),
-      subtitle: Text(
-        value ?? "Not provided",
-        style: const TextStyle(fontSize: 16),
-      ),
+      subtitle: Text(value ?? "N/A"),
     );
   }
 
   Widget _buildSectionTitle(String title) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Text(
         title,
-        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
       ),
-    );
-  }
-
-  Widget _buildChildrensList() {
-    if (childrens.isEmpty) {
-      return const Text(
-        "No children records found.",
-        style: TextStyle(color: Colors.grey),
-      );
-    }
-
-    return Column(
-      children: childrens.map((child) {
-        return Card(
-          color: const Color(0xFFFBF9FF),
-          margin: const EdgeInsets.only(bottom: 12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(color: Colors.grey.shade200),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    CircleAvatar(
-                      backgroundColor: primaryPurple.withOpacity(0.1),
-                      child: Icon(Icons.child_care, color: primaryPurple),
-                    ),
-                    const SizedBox(width: 12),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          child['child_name'] ?? "Child",
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 16),
-                        ),
-                        Text("Age: ${_calculateAge(child['child_dob'])}"),
-                      ],
-                    ),
-                  ],
-                ),
-                if (child['child_notes'] != null) ...[
-                  const Divider(),
-                  const Text(
-                    "Child Notes:",
-                    style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12,
-                        color: Colors.grey),
-                  ),
-                  Text(child['child_notes']),
-                ]
-              ],
-            ),
-          ),
-        );
-      }).toList(),
     );
   }
 
   Widget _buildPastAppointments() {
     if (pastAppointments.isEmpty) {
-      return const Text("No previous history recorded.",
-          style: TextStyle(color: Colors.grey));
+      return const Text(
+        "No previous history.",
+        style: TextStyle(color: Colors.grey),
+      );
     }
-
     return Column(
       children: pastAppointments.map((appt) {
-        DateTime date = DateTime.parse(appt['appointment_date']);
-
         return Card(
           elevation: 0,
+          margin: const EdgeInsets.only(bottom: 8),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
             side: BorderSide(color: Colors.grey.shade100),
           ),
           child: ListTile(
-            leading: const Icon(Icons.history, color: Colors.blueGrey),
-            title: Text(DateFormat('MMM d, yyyy').format(date)),
+            leading: const Icon(Icons.history, size: 20),
+            title: Text(appt['appointment_date'].toString()),
             subtitle: Text("Time: ${appt['appointment_time']}"),
           ),
         );
@@ -338,10 +293,7 @@ class _ViewparentState extends State<Viewparent> {
       padding: const EdgeInsets.all(20),
       decoration: const BoxDecoration(
         color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-              color: Colors.black12, blurRadius: 4, offset: Offset(0, -2))
-        ],
+        border: Border(top: BorderSide(color: Colors.black12)),
       ),
       child: Row(
         children: [
@@ -369,12 +321,11 @@ class _ViewparentState extends State<Viewparent> {
                       height: 20,
                       width: 20,
                       child: CircularProgressIndicator(
-                          color: Colors.white, strokeWidth: 2),
+                        color: Colors.white,
+                        strokeWidth: 2,
+                      ),
                     )
-                  : const Text(
-                      "Accept",
-                      style: TextStyle(color: Colors.white),
-                    ),
+                  : const Text("Accept", style: TextStyle(color: Colors.white)),
             ),
           ),
         ],

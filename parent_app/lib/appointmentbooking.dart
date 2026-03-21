@@ -22,13 +22,18 @@ class _AppointmentbookingState extends State<Appointmentbooking>
 
   List<String> _availableDates = [];
   List<String> _availableSlots = [];
+
+  // Mapping of "StartTime - EndTime" string to the actual availability_id
+  Map<String, dynamic> _slotToIdMap = {};
+
   List<String> _childrenNames = [];
 
   DateTime _focusedDay = DateTime.now();
   DateTime? _selectedCalendarDay;
   String? _selectedTime;
+  dynamic _selectedSlotId; // Stores the ID to be inserted into available_slot
   String? _selectedChild;
-  String _appointmentType = 'Offline'; // Default
+  String _appointmentType = 'Offline';
 
   // ── Palette ────────────────────────────────────────────────────────────────
   static const Color deep = Color(0xFF2D1B5E);
@@ -68,7 +73,6 @@ class _AppointmentbookingState extends State<Appointmentbooking>
 
   Future<void> _fetchInitialData() async {
     setState(() => _isFetchingInitial = true);
-    // Fetch children once, and fetch dates based on default type (Offline)
     await Future.wait([
       _fetchPsychologistAvailability(_appointmentType),
       _fetchChildren(),
@@ -97,7 +101,6 @@ class _AppointmentbookingState extends State<Appointmentbooking>
     }
   }
 
-  // UPDATED: Now filters by appointment_type to update the calendar
   Future<void> _fetchPsychologistAvailability(String type) async {
     try {
       final psyId = widget.psychologistData?['psychologist_id'];
@@ -108,13 +111,14 @@ class _AppointmentbookingState extends State<Appointmentbooking>
           .from('tbl_availability')
           .select('available_date')
           .eq('psychologist_id', psyId)
-          .eq('appointment_type', typeInt) // Filter dates by type
+          .eq('appointment_type', typeInt)
           .gte('available_date', today);
 
       final List data = response as List;
       setState(() {
         _availableDates = data
             .map((e) => e['available_date'].toString())
+            .toSet() // Use set to avoid duplicates if multiple slots exist
             .toList();
       });
     } catch (e) {
@@ -125,24 +129,31 @@ class _AppointmentbookingState extends State<Appointmentbooking>
   Future<void> _fetchTimeSlots(String date) async {
     setState(() {
       _selectedTime = null;
+      _selectedSlotId = null;
       _availableSlots = [];
+      _slotToIdMap = {};
       _isFetchingSlots = true;
     });
     try {
       final psyId = widget.psychologistData?['psychologist_id'];
       final int typeInt = (_appointmentType == 'Online') ? 1 : 0;
 
+      // Select availability_id along with times
       final response = await supabase
           .from('tbl_availability')
-          .select('start_time, end_time')
+          .select('availability_id, start_time, end_time')
           .eq('psychologist_id', psyId)
           .eq('available_date', date)
           .eq('appointment_type', typeInt);
 
+      final List data = response as List;
       setState(() {
-        _availableSlots = (response as List)
-            .map((e) => "${e['start_time']} - ${e['end_time']}")
-            .toList();
+        for (var e in data) {
+          final timeRange = "${e['start_time']} - ${e['end_time']}";
+          _availableSlots.add(timeRange);
+          // Store the relationship between the UI string and the DB ID
+          _slotToIdMap[timeRange] = e['availability_id'];
+        }
       });
     } catch (e) {
       debugPrint("Error slots: $e");
@@ -158,7 +169,8 @@ class _AppointmentbookingState extends State<Appointmentbooking>
   Future<void> _submitBooking() async {
     if (_selectedChild == null ||
         _selectedCalendarDay == null ||
-        _selectedTime == null) {
+        _selectedTime == null ||
+        _selectedSlotId == null) {
       _showSnackBar("Please complete all selections", isError: true);
       return;
     }
@@ -167,7 +179,6 @@ class _AppointmentbookingState extends State<Appointmentbooking>
       final dateStr = DateFormat('yyyy-MM-dd').format(_selectedCalendarDay!);
       final psyId = widget.psychologistData?['psychologist_id'];
 
-      // Fetch existing appointments for the selected date and doctor to generate token
       final countRes = await supabase
           .from('tbl_appointment')
           .select('appointment_id')
@@ -185,8 +196,10 @@ class _AppointmentbookingState extends State<Appointmentbooking>
         'appointment_time': _selectedTime,
         'appointment_status': 0,
         'appointment_type': (_appointmentType == 'Online') ? 1 : 0,
-        'token_number': tokenNo, // Added token number
+        'token_number': tokenNo,
+        'available_slot': _selectedSlotId, // Updated column
       });
+
       if (mounted) {
         _showSnackBar("Booking request sent successfully! Token: $tokenNo");
         Navigator.pop(context);
@@ -387,18 +400,15 @@ class _AppointmentbookingState extends State<Appointmentbooking>
     return Expanded(
       child: GestureDetector(
         onTap: () async {
-          if (_appointmentType == label) return; // No change
-
+          if (_appointmentType == label) return;
           setState(() {
             _appointmentType = label;
-            _selectedCalendarDay = null; // Clear date on type change
-            _selectedTime = null; // Clear time
+            _selectedCalendarDay = null;
+            _selectedTime = null;
+            _selectedSlotId = null;
             _availableSlots = [];
-            _availableDates =
-                []; // Clear current dates to prevent flashing old data
+            _availableDates = [];
           });
-
-          // Fetch new available dates for this specific type
           await _fetchPsychologistAvailability(label);
         },
         child: AnimatedContainer(
@@ -458,14 +468,13 @@ class _AppointmentbookingState extends State<Appointmentbooking>
   }
 
   Widget _buildTimeSelector() {
-    if (_isFetchingSlots) {
+    if (_isFetchingSlots)
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(20),
           child: CircularProgressIndicator(),
         ),
       );
-    }
 
     if (_availableSlots.isEmpty) {
       return Container(
@@ -495,7 +504,13 @@ class _AppointmentbookingState extends State<Appointmentbooking>
       children: _availableSlots.map((time) {
         final isSelected = _selectedTime == time;
         return GestureDetector(
-          onTap: () => setState(() => _selectedTime = time),
+          onTap: () {
+            setState(() {
+              _selectedTime = time;
+              // Retrieve the ID associated with this time string
+              _selectedSlotId = _slotToIdMap[time];
+            });
+          },
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(

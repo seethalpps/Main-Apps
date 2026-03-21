@@ -1,3 +1,4 @@
+import 'package:psychologist_app/chat_list.dart';
 import 'package:psychologist_app/communitypost.dart';
 import 'package:psychologist_app/myappointments.dart';
 import 'package:psychologist_app/myprofile.dart';
@@ -21,7 +22,7 @@ class _googleState extends State<google> {
   static const List<Widget> _widgetOptions = <Widget>[
     Homepage(),
     Communitypost(),
-    Myappointments(),
+    ChatList(),
     Myprofile(),
   ];
 
@@ -53,8 +54,8 @@ class _googleState extends State<google> {
               color: Colors.black,
               tabs: [
                 GButton(icon: LineIcons.home, text: 'Home'),
-                GButton(icon: LineIcons.comments, text: 'Posts'),
-                GButton(icon: LineIcons.search, text: 'Search'),
+                GButton(icon: LineIcons.users, text: 'Community'),
+                GButton(icon: LineIcons.commentDots, text: 'Messages'),
                 GButton(icon: LineIcons.user, text: 'Profile'),
               ],
               selectedIndex: _selectedIndex,

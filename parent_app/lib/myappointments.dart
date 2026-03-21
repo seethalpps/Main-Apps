@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:parent_app/payment.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:intl/intl.dart';
 import 'chat_page.dart';
+import 'psychologistlist.dart';
 
 class Myappointments extends StatefulWidget {
   const Myappointments({super.key});
@@ -17,9 +19,10 @@ class _MyappointmentsState extends State<Myappointments>
 
   List<Map<String, dynamic>> upcomingAppointments = [];
   List<Map<String, dynamic>> previousAppointments = [];
+  Set<String> selectedIds = {};
   bool _isLoading = true;
+  bool _isSelectionMode = false;
 
-  // ── Soft Lavender Palette ────────────────────────────────────────────────────
   static const Color deep = Color(0xFF2D1B5E);
   static const Color primary = Color(0xFF7B5EA7);
   static const Color soft = Color(0xFFD4C4EE);
@@ -31,153 +34,160 @@ class _MyappointmentsState extends State<Myappointments>
   static const Color danger = Color(0xFF9B3A5A);
 
   late TabController _tabController;
-  late AnimationController _animController;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
-    _animController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 600),
-    );
     fetchAppointments();
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    _animController.dispose();
-    super.dispose();
   }
 
   Future<void> fetchAppointments() async {
     if (!mounted) return;
     setState(() => _isLoading = true);
+
     try {
       final user = supabase.auth.currentUser;
       if (user == null) return;
 
       final response = await supabase
           .from('tbl_appointment')
-          .select(
-            '*, psychologist:tbl_psychologist(psychologist_name, psychologist_photo, psychologist_qualification)',
+          .select('''
+          *,
+          payment_status,
+          payment_id,
+          psychologist:tbl_psychologist(
+            psychologist_id,
+            psychologist_name,
+            psychologist_photo,
+            psychologist_qualification
+          ),
+          availability:tbl_availability(
+            availability_id
           )
+        ''')
           .eq('parent_id', user.id)
           .order('appointment_date', ascending: true);
 
       final List<dynamic> data = response;
       final now = DateTime.now();
-      final todayStr = DateFormat('yyyy-MM-dd').format(now);
+
+      // Zero out the time for "today" comparison to be more accurate
+      final today = DateTime(now.year, now.month, now.day);
+
+      final List<Map<String, dynamic>>
+      processed = data.map<Map<String, dynamic>>((appt) {
+        final availability = appt['availability'];
+        // If the slot is missing from tbl_availability, mark as cancelled/expired
+        if (availability == null) appt['appointment_status'] = 3;
+
+        // Ensure payment_status has a default value if null
+        appt['payment_status'] ??= 0;
+
+        return Map<String, dynamic>.from(appt);
+      }).toList();
+
+      // PARTITION SORT: Active (0,1) at top, Cancelled (2,3) at bottom
+      processed.sort((a, b) {
+        int sA = int.tryParse(a['appointment_status'].toString()) ?? 0;
+        int sB = int.tryParse(b['appointment_status'].toString()) ?? 0;
+
+        int weightA = (sA == 2 || sA == 3) ? 1 : 0;
+        int weightB = (sB == 2 || sB == 3) ? 1 : 0;
+
+        if (weightA != weightB) return weightA.compareTo(weightB);
+
+        // Secondary sort by date
+        return a['appointment_date'].compareTo(b['appointment_date']);
+      });
 
       setState(() {
-        upcomingAppointments = data
-            .where((appt) {
-              final date = DateTime.parse(appt['appointment_date']);
-              return date.isAfter(now) ||
-                  DateFormat('yyyy-MM-dd').format(date) == todayStr;
-            })
-            .toList()
-            .cast<Map<String, dynamic>>();
+        upcomingAppointments = processed.where((appt) {
+          final date = DateTime.parse(appt['appointment_date']);
+          final appointmentDay = DateTime(date.year, date.month, date.day);
 
-        previousAppointments = data
-            .where((appt) {
-              final date = DateTime.parse(appt['appointment_date']);
-              return date.isBefore(now) &&
-                  DateFormat('yyyy-MM-dd').format(date) != todayStr;
-            })
-            .toList()
-            .cast<Map<String, dynamic>>();
+          // Show if it is today OR in the future
+          return appointmentDay.isAtSameMomentAs(today) || date.isAfter(now);
+        }).toList();
+
+        previousAppointments = processed.where((appt) {
+          final date = DateTime.parse(appt['appointment_date']);
+          final appointmentDay = DateTime(date.year, date.month, date.day);
+
+          // Show if it was before today
+          return appointmentDay.isBefore(today);
+        }).toList();
 
         _isLoading = false;
       });
-      _animController.forward(from: 0);
     } catch (e) {
-      debugPrint("Error fetching appointments: $e");
+      debugPrint("Fetch Error: $e");
       if (mounted) setState(() => _isLoading = false);
     }
   }
 
-  Future<void> _deleteAppointment(String appointmentId) async {
-    try {
-      await supabase
-          .from('tbl_appointment')
-          .delete()
-          .eq('appointment_id', appointmentId);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("Appointment cancelled"),
-            backgroundColor: primary,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-        fetchAppointments();
+  void _toggleSelectAll() {
+    List<Map<String, dynamic>> currentList = _tabController.index == 0
+        ? upcomingAppointments
+        : previousAppointments;
+    setState(() {
+      if (selectedIds.length == currentList.length) {
+        selectedIds.clear();
+      } else {
+        selectedIds = currentList
+            .map((e) => e['appointment_id'].toString())
+            .toSet();
       }
-    } catch (e) {
-      debugPrint("Error deleting: $e");
+    });
+  }
+
+  Future<void> _deleteSelectedAppointments() async {
+    final confirmed = await _showDeleteConfirmation(isMultiple: true);
+    if (confirmed == true) {
+      try {
+        await supabase
+            .from('tbl_appointment')
+            .delete()
+            .inFilter('appointment_id', selectedIds.toList());
+        setState(() {
+          selectedIds.clear();
+          _isSelectionMode = false;
+        });
+        _showSnackBar("Deleted successfully", primary);
+        fetchAppointments();
+      } catch (e) {
+        _showSnackBar("Error deleting", danger);
+      }
     }
   }
 
-  Future<bool?> _showDeleteConfirmation() {
+  Future<void> _deleteAppointment(String id) async {
+    try {
+      await supabase.from('tbl_appointment').delete().eq('appointment_id', id);
+      fetchAppointments();
+    } catch (e) {
+      debugPrint("Delete error: $e");
+    }
+  }
+
+  Future<bool?> _showDeleteConfirmation({bool isMultiple = false}) {
     return showDialog<bool>(
       context: context,
-      builder: (_) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.event_busy_rounded, color: danger, size: 40),
-              const SizedBox(height: 16),
-              Text(
-                "Cancel Appointment",
-                style: GoogleFonts.playfairDisplay(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: inkDark,
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                "Are you sure you want to cancel this appointment?",
-                textAlign: TextAlign.center,
-                style: TextStyle(color: inkMuted, fontSize: 13),
-              ),
-              const SizedBox(height: 24),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextButton(
-                      onPressed: () => Navigator.pop(context, false),
-                      child: const Text(
-                        "Keep",
-                        style: TextStyle(color: inkMuted),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: () => Navigator.pop(context, true),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: danger,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: const Text(
-                        "Cancel",
-                        style: TextStyle(color: Colors.white),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+      builder: (_) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(isMultiple ? "Delete Selected?" : "Remove Appointment?"),
+        content: Text("This action cannot be undone."),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text("Cancel"),
           ),
-        ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: ElevatedButton.styleFrom(backgroundColor: danger),
+            child: const Text("Delete", style: TextStyle(color: Colors.white)),
+          ),
+        ],
       ),
     );
   }
@@ -190,54 +200,50 @@ class _MyappointmentsState extends State<Myappointments>
         backgroundColor: background,
         elevation: 0,
         centerTitle: true,
-        leading: IconButton(
-          icon: const Icon(
-            Icons.arrow_back_ios_new_rounded,
-            color: primary,
-            size: 18,
-          ),
-          onPressed: () => Navigator.pop(context),
-        ),
+        leading: _isSelectionMode
+            ? IconButton(
+                icon: const Icon(Icons.close, color: inkMuted),
+                onPressed: () => setState(() {
+                  _isSelectionMode = false;
+                  selectedIds.clear();
+                }),
+              )
+            : IconButton(
+                icon: const Icon(
+                  Icons.arrow_back_ios_new_rounded,
+                  color: primary,
+                  size: 18,
+                ),
+                onPressed: () => Navigator.pop(context),
+              ),
         title: Text(
-          "Appointments",
+          _isSelectionMode ? "${selectedIds.length} Selected" : "Appointments",
           style: GoogleFonts.playfairDisplay(
-            fontSize: 20,
             fontWeight: FontWeight.bold,
             color: inkDark,
           ),
         ),
+        actions: [
+          if (_isSelectionMode) ...[
+            IconButton(
+              icon: const Icon(Icons.select_all, color: primary),
+              onPressed: _toggleSelectAll,
+            ),
+            IconButton(
+              icon: const Icon(Icons.delete, color: danger),
+              onPressed: selectedIds.isEmpty
+                  ? null
+                  : _deleteSelectedAppointments,
+            ),
+          ] else
+            IconButton(
+              icon: const Icon(Icons.delete_outline, color: primary),
+              onPressed: () => setState(() => _isSelectionMode = true),
+            ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(52),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 0, 22, 12),
-            child: Container(
-              height: 44,
-              decoration: BoxDecoration(
-                color: surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: rule),
-              ),
-              child: TabBar(
-                controller: _tabController,
-                indicator: BoxDecoration(
-                  gradient: const LinearGradient(colors: [deep, primary]),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                indicatorSize: TabBarIndicatorSize.tab,
-                dividerColor: Colors.transparent,
-                labelColor: Colors.white,
-                unselectedLabelColor: inkMuted,
-                labelStyle: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13.5,
-                ),
-                tabs: const [
-                  Tab(text: "Upcoming"),
-                  Tab(text: "Previous"),
-                ],
-              ),
-            ),
-          ),
+          child: _buildTabBar(),
         ),
       ),
       body: _isLoading
@@ -247,16 +253,41 @@ class _MyappointmentsState extends State<Myappointments>
               children: [
                 _buildListView(
                   upcomingAppointments,
-                  "No upcoming appointments",
+                  "No upcoming sessions",
                   true,
                 ),
-                _buildListView(
-                  previousAppointments,
-                  "No previous appointments",
-                  false,
-                ),
+                _buildListView(previousAppointments, "No history found", false),
               ],
             ),
+    );
+  }
+
+  Widget _buildTabBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(22, 0, 22, 12),
+      child: Container(
+        height: 44,
+        decoration: BoxDecoration(
+          color: surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: rule),
+        ),
+        child: TabBar(
+          controller: _tabController,
+          indicator: BoxDecoration(
+            gradient: const LinearGradient(colors: [deep, primary]),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          indicatorSize: TabBarIndicatorSize.tab,
+          dividerColor: Colors.transparent,
+          labelColor: Colors.white,
+          unselectedLabelColor: inkMuted,
+          tabs: const [
+            Tab(text: "Upcoming"),
+            Tab(text: "Previous"),
+          ],
+        ),
+      ),
     );
   }
 
@@ -265,67 +296,61 @@ class _MyappointmentsState extends State<Myappointments>
     String emptyMsg,
     bool isUpcoming,
   ) {
-    if (list.isEmpty) {
+    if (list.isEmpty)
       return Center(
         child: Text(emptyMsg, style: const TextStyle(color: inkMuted)),
       );
-    }
+
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(22, 8, 22, 32),
       itemCount: list.length,
       itemBuilder: (context, index) {
         final appt = list[index];
+        final id = appt['appointment_id'].toString();
         final psychologist = appt['psychologist'] ?? {};
-        final String tokenValue = appt['token_number']?.toString() ?? "N/A";
-        final int status =
+        final bool isSelected = selectedIds.contains(id);
+        final int statusValue =
             int.tryParse(appt['appointment_status'].toString()) ?? 0;
-        final int typeValue =
-            int.tryParse(appt['appointment_type'].toString()) ?? 0;
-
+        final bool isSlotCancelled = statusValue == 2 || statusValue == 3;
         DateTime date = DateTime.parse(appt['appointment_date']);
 
-        final card = _buildAppointmentCard(
-          appt: appt,
-          name: psychologist['psychologist_name'] ?? "Unknown",
-          qualification:
-              psychologist['psychologist_qualification'] ??
-              "Clinical Psychologist",
-          dayNum: DateFormat('d').format(date),
-          monthStr: DateFormat('MMM').format(date),
-          time: appt['appointment_time'] ?? "00:00",
-          status: status,
-          showStatus: isUpcoming,
-          appointmentTypeText: typeValue == 1 ? "Online" : "Offline",
-          isOnline: typeValue == 1,
-          tokenData: tokenValue,
-        );
-
-        if (isUpcoming) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 14),
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: GestureDetector(
+            onTap: _isSelectionMode
+                ? () => setState(
+                    () => isSelected
+                        ? selectedIds.remove(id)
+                        : selectedIds.add(id),
+                  )
+                : null,
             child: Dismissible(
-              key: Key(appt['appointment_id'].toString()),
-              direction: DismissDirection.endToStart,
+              key: Key("${isUpcoming ? 'up' : 'pre'}_$id"),
+              direction: _isSelectionMode || isSlotCancelled
+                  ? DismissDirection.none
+                  : DismissDirection.endToStart,
               confirmDismiss: (_) => _showDeleteConfirmation(),
-              onDismissed: (_) =>
-                  _deleteAppointment(appt['appointment_id'].toString()),
-              background: Container(
-                alignment: Alignment.centerRight,
-                padding: const EdgeInsets.only(right: 24),
-                decoration: BoxDecoration(
-                  color: danger,
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                child: const Icon(
-                  Icons.event_busy_rounded,
-                  color: Colors.white,
-                ),
+              onDismissed: (_) => _deleteAppointment(id),
+              background: _buildDeleteBackground(),
+              child: _buildAppointmentCard(
+                appt: appt,
+                name: psychologist['psychologist_name'] ?? "Counselor",
+                qualification:
+                    psychologist['psychologist_qualification'] ?? "Expert",
+                dayNum: DateFormat('d').format(date),
+                monthStr: DateFormat('MMM').format(date),
+                time: appt['appointment_time'] ?? "00:00",
+                status: statusValue,
+                isOnline:
+                    int.tryParse(appt['appointment_type'].toString()) == 1,
+                tokenData: appt['token_number']?.toString() ?? "N/A",
+                isDeleted: isSlotCancelled,
+                showStatus: isUpcoming,
+                isSelected: isSelected,
               ),
-              child: card,
             ),
-          );
-        }
-        return Padding(padding: const EdgeInsets.only(bottom: 14), child: card);
+          ),
+        );
       },
     );
   }
@@ -338,10 +363,11 @@ class _MyappointmentsState extends State<Myappointments>
     required String monthStr,
     required String time,
     required int status,
-    required bool showStatus,
-    required String appointmentTypeText,
     required bool isOnline,
     required String tokenData,
+    required bool isDeleted,
+    required bool showStatus,
+    required bool isSelected,
   }) {
     final Color statusColor = status == 1
         ? const Color(0xFF3D9A6B)
@@ -355,206 +381,289 @@ class _MyappointmentsState extends State<Myappointments>
       decoration: BoxDecoration(
         color: surface,
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: rule),
-        boxShadow: [
-          BoxShadow(
-            color: primary.withOpacity(0.06),
-            blurRadius: 14,
-            offset: const Offset(0, 5),
+        border: Border.all(
+          color: isSelected
+              ? primary
+              : (isDeleted ? danger.withOpacity(0.3) : rule),
+          width: isSelected ? 2 : 1,
+        ),
+      ),
+      child: Stack(
+        children: [
+          Row(
+            children: [
+              if (_isSelectionMode)
+                Container(
+                  width: 40,
+                  alignment: Alignment.center,
+                  child: Icon(
+                    isSelected
+                        ? Icons.check_circle
+                        : Icons.radio_button_unchecked,
+                    color: isSelected ? primary : rule,
+                  ),
+                ),
+              _buildDateColumn(dayNum, monthStr, isDeleted),
+              Expanded(
+                child: _buildInfoColumn(
+                  name,
+                  qualification,
+                  isOnline,
+                  status,
+                  statusBg,
+                  statusColor,
+                  time,
+                  showStatus,
+                ),
+              ),
+              _buildActionColumn(appt, tokenData, status, name),
+            ],
+          ),
+          if (isDeleted)
+            _buildDeletedOverlay(appt['appointment_id'].toString()),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDateColumn(String day, String month, bool isDeleted) {
+    return Container(
+      width: 65,
+      height: 110,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: isDeleted
+              ? [Colors.grey, Colors.grey.shade400]
+              : [deep, primary],
+        ),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            day,
+            style: GoogleFonts.playfairDisplay(
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+              color: Colors.white,
+            ),
+          ),
+          Text(
+            month.toUpperCase(),
+            style: const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
+              color: Colors.white,
+            ),
           ),
         ],
       ),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Left content area
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    // Date Box
-                    Container(
-                      width: 50,
-                      height: 58,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(colors: [deep, primary]),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            dayNum,
-                            style: GoogleFonts.playfairDisplay(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                              height: 1.1,
-                            ),
-                          ),
-                          Text(
-                            monthStr.toUpperCase(),
-                            style: const TextStyle(
-                              fontSize: 8,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ],
+    );
+  }
+
+  Widget _buildInfoColumn(
+    String name,
+    String qual,
+    bool isOnline,
+    int status,
+    Color bg,
+    Color textCol,
+    String time,
+    bool showStatus,
+  ) {
+    String statusText = status == 1
+        ? "Accepted"
+        : (status == 2 || status == 3 ? "Cancelled" : "Pending");
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            name,
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              color: inkDark,
+              fontSize: 14,
+            ),
+          ),
+          Text(
+            qual,
+            style: const TextStyle(color: inkMuted, fontSize: 11),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              _badge(
+                isOnline ? "Online" : "Offline",
+                isOnline ? soft : const Color(0xFFDCEEF6),
+                primary,
+                isOnline ? Icons.videocam : Icons.place,
+              ),
+              if (showStatus)
+                _badge(
+                  statusText,
+                  (status == 2 || status == 3) ? danger.withOpacity(0.1) : bg,
+                  (status == 2 || status == 3) ? danger : textCol,
+                  Icons.circle,
+                  iconSize: 5,
+                ),
+              _badge(time, soft, primary, Icons.schedule),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActionColumn(
+    Map<String, dynamic> appt,
+    String token,
+    int status,
+    String name,
+  ) {
+    // Check if the appointment is already paid
+    final int payStatus = int.tryParse(appt['payment_status'].toString()) ?? 0;
+
+    return Container(
+      width: 75, // Slightly wider to fit badges
+      height: 125,
+      decoration: const BoxDecoration(
+        border: Border(left: BorderSide(color: rule)),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            token,
+            style: GoogleFonts.playfairDisplay(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: primary,
+            ),
+          ),
+          const SizedBox(height: 4),
+
+          if (status == 1 && !_isSelectionMode) ...[
+            // IF NOT PAID: Show the clickable Payment Icon
+            if (payStatus == 0)
+              IconButton(
+                icon: const Icon(
+                  Icons.account_balance_wallet_outlined,
+                  color: Color(0xFF3D9A6B),
+                  size: 20,
+                ),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => PaymentGatewayScreen(
+                        id: int.parse(appt['appointment_id'].toString()),
+                        amt: 500, // Or appt['amount']
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    // Doctor Info
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            name,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w800,
-                              color: inkDark,
-                            ),
-                          ),
-                          Text(
-                            qualification,
-                            style: const TextStyle(
-                              color: inkMuted,
-                              fontSize: 11,
-                            ),
-                            maxLines: 1,
-                          ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 4,
-                            runSpacing: 4,
-                            children: [
-                              _buildBadge(
-                                appointmentTypeText,
-                                isOnline ? soft : const Color(0xFFDCEEF6),
-                                isOnline ? primary : const Color(0xFF5B8FA8),
-                                isOnline
-                                    ? Icons.videocam_outlined
-                                    : Icons.location_on_outlined,
-                              ),
-                              if (showStatus)
-                                _buildBadge(
-                                  status == 1 ? "Accepted" : "Pending",
-                                  statusBg,
-                                  statusColor,
-                                  Icons.circle,
-                                  iconSize: 6,
-                                ),
-                              _buildBadge(
-                                time,
-                                soft,
-                                primary,
-                                Icons.schedule_rounded,
-                              ),
-                            ],
-                          ),
-                        ],
+                  ).then(
+                    (_) => fetchAppointments(),
+                  ); // Refresh list when returning
+                },
+              ),
+
+            // IF PAID: Show a "PAID" badge or checkmark
+            if (payStatus == 1)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8.0),
+                child: Column(
+                  children: [
+                    Icon(Icons.verified, color: Color(0xFF3D9A6B), size: 20),
+                    Text(
+                      "PAID",
+                      style: TextStyle(
+                        color: Color(0xFF3D9A6B),
+                        fontSize: 9,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
                   ],
                 ),
               ),
-<<<<<<< HEAD
-            ),
-            // Right Side Actions (Token & Chat)
-            Container(
-              width: 80,
-              decoration: BoxDecoration(
-                color: background.withOpacity(0.4),
-                border: const Border(left: BorderSide(color: rule)),
+
+            // Chat icon remains available for all accepted appointments
+            IconButton(
+              icon: const Icon(
+                Icons.chat_bubble_outline,
+                color: primary,
+                size: 20,
               ),
-              child: Column(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ChatPage(
+                    receiverId: appt['psychologist_id'].toString(),
+                    receiverName: name,
+                    receiverPhoto: appt['psychologist']?['psychologist_photo'],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDeletedOverlay(String apptId) {
+    return Positioned.fill(
+      child: Container(
+        color: Colors.white.withOpacity(0.92),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
+                  Icon(Icons.warning_amber_rounded, color: danger, size: 16),
+                  SizedBox(width: 4),
                   Text(
-                    tokenData,
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.playfairDisplay(
-                      fontSize: 18,
+                    "Session Cancelled",
+                    style: TextStyle(
+                      color: danger,
+                      fontSize: 11,
                       fontWeight: FontWeight.bold,
-                      color: primary,
-=======
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
                     ),
                   ),
-                  if (status ==
-                      1) // Only show chat if the appointment is accepted
-                    IconButton(
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => ChatPage(
-                              receiverId: appt['psychologist_id'].toString(),
-                              receiverName:
-                                  appt['psychologist']['psychologist_name'] ??
-                                  "Psychologist",
-                              receiverPhoto:
-                                  appt['psychologist']['psychologist_photo'],
-                            ),
-                          ),
-                        );
-                      },
-                      icon: const Icon(
-                        Icons.chat_bubble_outline_rounded,
-                        color: primary,
-                        size: 20,
-                      ),
-                    ),
                 ],
               ),
-              // Right side actions
-              Column(
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                   Container(
-                    width: 80,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    decoration: BoxDecoration(
-                      color: background.withOpacity(0.4),
-                      border: const Border(left: BorderSide(color: rule)),
-                    ),
-                    child: Center(
-                      child: Text(
-                        tokenData, // This will show "TKN 10" or whatever is in your DB
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.playfairDisplay(
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
-                          color: primary,
-                          height: 1.2,
-                        ),
-                      ),
+                  OutlinedButton(
+                    onPressed: () => _deleteAppointment(apptId),
+                    child: const Text(
+                      "Dismiss",
+                      style: TextStyle(color: inkMuted, fontSize: 10),
                     ),
                   ),
-                  if (status == 1) // If Accepted
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8.0),
-                      child: IconButton(
-                        onPressed: () {
-                           Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => ChatPage(
-                                receiverId: appt['psychologist_id'].toString(),
-                                receiverName: psychologist['psychologist_name'] ?? "Psychologist",
-                                receiverPhoto: psychologist['psychologist_photo'],
-                              ),
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.chat_bubble_outline_rounded, color: primary),
-                        tooltip: "Chat with Psychologist",
+                  const SizedBox(width: 10),
+                  ElevatedButton(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const PsychologistList(),
                       ),
                     ),
+                    style: ElevatedButton.styleFrom(backgroundColor: primary),
+                    child: const Text(
+                      "Reschedule",
+                      style: TextStyle(color: Colors.white, fontSize: 10),
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -564,33 +673,55 @@ class _MyappointmentsState extends State<Myappointments>
     );
   }
 
-  Widget _buildBadge(
-    String text,
+  Widget _buildDeleteBackground() {
+    return Container(
+      alignment: Alignment.centerRight,
+      padding: const EdgeInsets.only(right: 24),
+      decoration: BoxDecoration(
+        color: danger,
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: const Icon(Icons.delete_sweep_rounded, color: Colors.white),
+    );
+  }
+
+  Widget _badge(
+    String txt,
     Color bg,
-    Color textCol,
-    IconData icon, {
+    Color tc,
+    IconData ic, {
     double iconSize = 10,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(5),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: iconSize, color: textCol),
-          const SizedBox(width: 3),
+          Icon(ic, size: iconSize, color: tc),
+          const SizedBox(width: 2),
           Text(
-            text,
+            txt,
             style: TextStyle(
-              color: textCol,
-              fontWeight: FontWeight.w800,
+              color: tc,
+              fontWeight: FontWeight.bold,
               fontSize: 9,
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  void _showSnackBar(String m, Color c) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(m),
+        backgroundColor: c,
+        behavior: SnackBarBehavior.floating,
       ),
     );
   }

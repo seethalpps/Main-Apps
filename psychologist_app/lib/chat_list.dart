@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'chat_page.dart';
@@ -10,17 +10,11 @@ class ChatList extends StatefulWidget {
   State<ChatList> createState() => _ChatListState();
 }
 
-<<<<<<< HEAD
-class _ChatListState extends State<ChatList>
-    with SingleTickerProviderStateMixin {
-=======
-class _ChatListState extends State<ChatList> {
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
+class _ChatListState extends State<ChatList> with SingleTickerProviderStateMixin {
   final SupabaseClient supabase = Supabase.instance.client;
   List<Map<String, dynamic>> _chats = [];
   bool _isLoading = true;
 
-<<<<<<< HEAD
   // ── Soft Lavender Palette ────────────────────────────────────────────────────
   static const Color deep = Color(0xFF2D1B5E);
   static const Color primary = Color(0xFF7B5EA7);
@@ -58,39 +52,25 @@ class _ChatListState extends State<ChatList> {
     super.dispose();
   }
 
-=======
-  @override
-  void initState() {
-    super.initState();
-    _fetchChats();
-  }
-
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
   Future<void> _fetchChats() async {
     setState(() => _isLoading = true);
     try {
       final user = supabase.auth.currentUser;
-      if (user == null) return;
+      if (user == null) {
+        setState(() => _isLoading = false);
+        return;
+      }
 
-<<<<<<< HEAD
-=======
-      // Get unique parents from appointments
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
       final response = await supabase
           .from('tbl_appointment')
           .select('parent_id, tbl_parent(*)')
           .eq('psychologist_id', user.id)
           .eq('appointment_status', 1);
 
-<<<<<<< HEAD
-      final Map<String, Map<String, dynamic>> uniqueParents = {};
-      for (var item in response as List<dynamic>) {
-=======
       final List<dynamic> data = response;
       final Map<String, Map<String, dynamic>> uniqueParents = {};
 
       for (var item in data) {
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
         final parent = item['tbl_parent'] as Map<String, dynamic>?;
         if (parent != null) {
           uniqueParents[parent['parent_id'].toString()] = parent;
@@ -101,12 +81,9 @@ class _ChatListState extends State<ChatList> {
         _chats = uniqueParents.values.toList();
         _isLoading = false;
       });
-<<<<<<< HEAD
       _animController.forward(from: 0);
-=======
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
     } catch (e) {
-      debugPrint("Error fetching chats: $e");
+      debugPrint("Error fetching chats: ");
       setState(() => _isLoading = false);
     }
   }
@@ -114,7 +91,6 @@ class _ChatListState extends State<ChatList> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-<<<<<<< HEAD
       backgroundColor: background,
       appBar: AppBar(
         backgroundColor: background,
@@ -174,29 +150,27 @@ class _ChatListState extends State<ChatList> {
               child: CircularProgressIndicator(color: primary, strokeWidth: 2),
             )
           : _chats.isEmpty
-          ? _buildEmptyState()
-          : FadeTransition(
-              opacity: _fadeAnim,
-              child: SlideTransition(
-                position: _slideAnim,
-                child: RefreshIndicator(
-                  onRefresh: _fetchChats,
-                  color: primary,
-                  child: ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(22, 16, 22, 32),
-                    itemCount: _chats.length + 1, // +1 for header
-                    itemBuilder: (context, index) {
-                      if (index == 0) return _buildListHeader();
-                      return _buildChatCard(_chats[index - 1], index - 1);
-                    },
+              ? _buildEmptyState()
+              : FadeTransition(
+                  opacity: _fadeAnim,
+                  child: SlideTransition(
+                    position: _slideAnim,
+                    child: RefreshIndicator(
+                      onRefresh: _fetchChats,
+                      color: primary,
+                      child: ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(22, 16, 22, 32),
+                        itemCount: _chats.length + 1,
+                        itemBuilder: (context, index) {
+                          if (index == 0) return _buildListHeader();
+                          return _buildChatCard(_chats[index - 1], index - 1);
+                        },
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
     );
   }
-
-  // ─── LIST HEADER ─────────────────────────────────────────────────────────────
 
   Widget _buildListHeader() {
     return Padding(
@@ -222,7 +196,7 @@ class _ChatListState extends State<ChatList> {
               borderRadius: BorderRadius.circular(8),
             ),
             child: Text(
-              "${_chats.length}",
+              "",
               style: const TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w800,
@@ -234,8 +208,6 @@ class _ChatListState extends State<ChatList> {
       ),
     );
   }
-
-  // ─── CHAT CARD ───────────────────────────────────────────────────────────────
 
   Widget _buildChatCard(Map<String, dynamic> chat, int index) {
     final name = chat['parent_name'] ?? "Parent";
@@ -277,7 +249,6 @@ class _ChatListState extends State<ChatList> {
         ),
         child: Row(
           children: [
-            // Avatar
             Container(
               padding: const EdgeInsets.all(2.5),
               decoration: const BoxDecoration(
@@ -305,8 +276,6 @@ class _ChatListState extends State<ChatList> {
               ),
             ),
             const SizedBox(width: 14),
-
-            // Name + subtitle
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -344,8 +313,6 @@ class _ChatListState extends State<ChatList> {
                 ],
               ),
             ),
-
-            // Chevron pill
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
@@ -360,85 +327,15 @@ class _ChatListState extends State<ChatList> {
             ),
           ],
         ),
-=======
-      backgroundColor: const Color(0xFFF8F9FE),
-      appBar: AppBar(
-        title: const Text("Chat List", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.black)),
-        backgroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: true,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Color.fromRGBO(61, 14, 86, 1), size: 18),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: Color.fromRGBO(61, 14, 86, 1)))
-          : _chats.isEmpty
-              ? _buildEmptyState()
-              : ListView.builder(
-                  padding: const EdgeInsets.all(20),
-                  itemCount: _chats.length,
-                  itemBuilder: (context, index) {
-                    final chat = _chats[index];
-                    return _buildChatCard(chat);
-                  },
-                ),
-    );
-  }
-
-  Widget _buildChatCard(Map<String, dynamic> chat) {
-    final name = chat['parent_name'] ?? "Parent";
-    final photo = chat['parent_photo'];
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 15),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 10, offset: const Offset(0, 4))
-        ],
-      ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: CircleAvatar(
-          radius: 25,
-          backgroundColor: const Color.fromRGBO(61, 14, 86, 0.1),
-          backgroundImage: photo != null ? NetworkImage(photo) : null,
-          child: photo == null ? const Icon(Icons.person, color: Color.fromRGBO(61, 14, 86, 1)) : null,
-        ),
-        title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: const Text("Tap to view messages", style: TextStyle(fontSize: 12, color: Colors.grey)),
-        trailing: const Icon(Icons.chevron_right, color: Color.fromRGBO(61, 14, 86, 1)),
-        onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (context) => ChatPage(
-                receiverId: chat['parent_id'].toString(),
-                receiverName: name,
-                receiverPhoto: photo,
-              ),
-            ),
-          );
-        },
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
       ),
     );
   }
 
-<<<<<<< HEAD
-  // ─── EMPTY STATE ─────────────────────────────────────────────────────────────
-
-=======
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
   Widget _buildEmptyState() {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-<<<<<<< HEAD
           Container(
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
@@ -465,11 +362,6 @@ class _ChatListState extends State<ChatList> {
             "Accepted appointments will appear here",
             style: TextStyle(color: inkMuted, fontSize: 12),
           ),
-=======
-          Icon(Icons.chat_bubble_outline_rounded, size: 80, color: Colors.grey[300]),
-          const SizedBox(height: 16),
-          const Text("No active chats yet", style: TextStyle(color: Colors.grey, fontSize: 16)),
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
         ],
       ),
     );

@@ -7,7 +7,7 @@ import 'myprofile.dart';
 import 'myappointments.dart';
 import 'activity.dart';
 import 'notificationpage.dart';
-import 'communitypost.dart'; // 1. IMPORTED COMMUNITYPOST
+import 'communitypost.dart';
 import 'chat_list.dart';
 
 class Homepage extends StatefulWidget {
@@ -125,10 +125,15 @@ class _HomepageState extends State<Homepage>
     }
   }
 
+  // ── FIXED FETCH LOGIC ──────────────────────────────────────────────────────
   Future<void> fetchAppointments() async {
     try {
       final user = supabase.auth.currentUser;
       if (user == null) return;
+
+      // Filter for today onwards
+      final String today = DateFormat('yyyy-MM-dd').format(DateTime.now());
+
       final List<dynamic> data = await supabase
           .from('tbl_appointment')
           .select(
@@ -136,8 +141,11 @@ class _HomepageState extends State<Homepage>
           )
           .eq('parent_id', user.id)
           .eq('appointment_status', 1)
+          .gte('appointment_date', today) // Ensures only future dates are shown
           .order('appointment_date', ascending: true)
+          .order('appointment_time', ascending: true)
           .limit(3);
+
       if (mounted) {
         setState(
           () => upcomingAppointments = List<Map<String, dynamic>>.from(data),
@@ -189,7 +197,7 @@ class _HomepageState extends State<Homepage>
                             _buildSessionsHeader(),
                             const SizedBox(height: 16),
                             upcomingAppointments.isEmpty
-                                ? _buildEmptyState("No confirmed appointments")
+                                ? _buildEmptyState("No upcoming appointments")
                                 : Column(
                                     children: upcomingAppointments
                                         .map(_buildAppointmentCard)
@@ -465,7 +473,7 @@ class _HomepageState extends State<Homepage>
         const Color(0xFF8B6BAA),
         const Color(0xFFE8D8F5),
         "Connect",
-        const Communitypost(), // 2. LINKED COMMUNITYPOST HERE
+        const Communitypost(),
       ),
       _ToolItem(
         "Messages",
@@ -694,7 +702,6 @@ class _HomepageState extends State<Homepage>
   }
 }
 
-// ── Missing Helper Class ──────────────────────────────────────────────────────
 class _ToolItem {
   final String title;
   final IconData icon;

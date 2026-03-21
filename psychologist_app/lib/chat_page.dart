@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -10,10 +10,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-<<<<<<< HEAD
-=======
 import 'package:timeago/timeago.dart' as timeago;
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
+
+import 'chat_page.dart';
 
 class ChatPage extends StatefulWidget {
   final String receiverId;
@@ -37,11 +36,7 @@ class _ChatPageState extends State<ChatPage> {
   final ScrollController _scrollController = ScrollController();
   final AudioRecorder _audioRecorder = AudioRecorder();
   final AudioPlayer _audioPlayer = AudioPlayer();
-<<<<<<< HEAD
 
-=======
-  
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
   List<Map<String, dynamic>> _messages = [];
   bool _isLoading = true;
   bool _isRecording = false;
@@ -50,8 +45,6 @@ class _ChatPageState extends State<ChatPage> {
 
   late final RealtimeChannel _chatChannel;
 
-<<<<<<< HEAD
-  // ── Soft Lavender Palette ────────────────────────────────────────────────────
   static const Color deep = Color(0xFF2D1B5E);
   static const Color primary = Color(0xFF7B5EA7);
   static const Color medium = Color(0xFFA688D4);
@@ -62,14 +55,6 @@ class _ChatPageState extends State<ChatPage> {
   static const Color inkMuted = Color(0xFF7B6A9A);
   static const Color rule = Color(0xFFE6DDF5);
   static const Color danger = Color(0xFF9B3A5A);
-  // ────────────────────────────────────────────────────────────────────────────
-=======
-  // ── Psychologist Palette ────────────────────────────────────────────────────
-  static const Color primaryPurple = Color(0xFF673AB7);
-  static const Color deepPurple = Color(0xFF2D1B5E);
-  static const Color lightLavender = Color(0xFFF1EEFA);
-  static const Color inkMuted = Color(0xFF7B6A9A);
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
 
   @override
   void initState() {
@@ -77,10 +62,7 @@ class _ChatPageState extends State<ChatPage> {
     _fetchMessages();
     _subscribeToMessages();
     _markAsRead();
-<<<<<<< HEAD
     _messageController.addListener(() => setState(() {}));
-=======
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
   }
 
   @override
@@ -94,7 +76,9 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _subscribeToMessages() {
-    final myId = supabase.auth.currentUser!.id;
+    final myId = supabase.auth.currentUser?.id;
+    if (myId == null) return;
+
     _chatChannel = supabase
         .channel('public:tbl_chat')
         .onPostgresChanges(
@@ -104,44 +88,27 @@ class _ChatPageState extends State<ChatPage> {
           callback: (payload) {
             if (payload.eventType == PostgresChangeEvent.insert) {
               final newMessage = payload.newRecord;
-<<<<<<< HEAD
               bool isRelevant = false;
               if (newMessage['from_psychologistid'] == myId &&
-                  newMessage['to_parentid'] == widget.receiverId)
+                  newMessage['to_parentid'] == widget.receiverId) {
                 isRelevant = true;
+              }
               if (newMessage['from_parentid'] == widget.receiverId &&
-                  newMessage['to_psychologistid'] == myId)
+                  newMessage['to_psychologistid'] == myId) {
                 isRelevant = true;
+              }
               if (isRelevant) {
                 setState(() => _messages.insert(0, newMessage));
-                if (newMessage['from_parentid'] == widget.receiverId)
-                  _markAsRead();
-              }
-            } else if (payload.eventType == PostgresChangeEvent.delete) {
-              setState(
-                () => _messages.removeWhere(
-                  (m) => m['chat_id'] == payload.oldRecord['chat_id'],
-                ),
-              );
-=======
-              
-              bool isRelevant = false;
-              if (newMessage['from_psychologistid'] == myId && newMessage['to_parentid'] == widget.receiverId) isRelevant = true;
-              if (newMessage['from_parentid'] == widget.receiverId && newMessage['to_psychologistid'] == myId) isRelevant = true;
-
-              if (isRelevant) {
-                setState(() {
-                  _messages.insert(0, newMessage);
-                });
                 if (newMessage['from_parentid'] == widget.receiverId) {
                   _markAsRead();
                 }
               }
             } else if (payload.eventType == PostgresChangeEvent.delete) {
-               setState(() {
-                 _messages.removeWhere((m) => m['chat_id'] == payload.oldRecord['chat_id']);
-               });
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
+              setState(() {
+                _messages.removeWhere(
+                  (m) => m['chat_id'] == payload.oldRecord['chat_id'],
+                );
+              });
             }
           },
         )
@@ -149,34 +116,32 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _fetchMessages() async {
-    final myId = supabase.auth.currentUser!.id;
+    final myId = supabase.auth.currentUser?.id;
+    if (myId == null) return;
+
     try {
       final response = await supabase
           .from('tbl_chat')
           .select()
-<<<<<<< HEAD
           .or(
-            'and(from_psychologistid.eq.$myId,to_parentid.eq.${widget.receiverId}),and(from_parentid.eq.${widget.receiverId},to_psychologistid.eq.$myId)',
+            'and(from_psychologistid.eq.,to_parentid.eq.),and(from_parentid.eq.,to_psychologistid.eq.)',
           )
           .order('created_at', ascending: false);
-=======
-          .or('and(from_psychologistid.eq.$myId,to_parentid.eq.${widget.receiverId}),and(from_parentid.eq.${widget.receiverId},to_psychologistid.eq.$myId)')
-          .order('created_at', ascending: false);
 
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
       setState(() {
         _messages = List<Map<String, dynamic>>.from(response);
         _isLoading = false;
       });
     } catch (e) {
-      debugPrint("Error fetching messages: $e");
+      debugPrint("Error fetching messages: ");
       setState(() => _isLoading = false);
     }
   }
 
   Future<void> _markAsRead() async {
     try {
-      final myId = supabase.auth.currentUser!.id;
+      final myId = supabase.auth.currentUser?.id;
+      if (myId == null) return;
       await supabase
           .from('tbl_chat')
           .update({'chat_isread': true})
@@ -184,27 +149,16 @@ class _ChatPageState extends State<ChatPage> {
           .eq('to_psychologistid', myId)
           .eq('chat_isread', false);
     } catch (e) {
-      debugPrint("Error marking as read: $e");
+      debugPrint("Error marking as read: ");
     }
   }
 
   Future<void> _sendMessage({String? text, String? fileUrl}) async {
     if ((text == null || text.trim().isEmpty) && fileUrl == null) return;
-<<<<<<< HEAD
-    final myId = supabase.auth.currentUser!.id;
-    try {
-      await supabase.from('tbl_chat').insert({
-        'from_psychologistid': myId,
-        'to_parentid': widget.receiverId,
-        'chat_content': text,
-        'chat_file': fileUrl,
-        'chat_replyto': _replyToId,
-        'created_at': DateTime.now().toIso8601String(),
-        'chat_isread': false,
-      });
-=======
 
-    final myId = supabase.auth.currentUser!.id;
+    final myId = supabase.auth.currentUser?.id;
+    if (myId == null) return;
+
     final messageData = {
       'from_psychologistid': myId,
       'to_parentid': widget.receiverId,
@@ -217,45 +171,31 @@ class _ChatPageState extends State<ChatPage> {
 
     try {
       await supabase.from('tbl_chat').insert(messageData);
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
       _messageController.clear();
       setState(() {
         _replyToId = null;
         _replyingToMessage = null;
       });
     } catch (e) {
-<<<<<<< HEAD
-      _showSnackBar("Error sending message", isError: true);
-=======
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error sending message: $e")));
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
+      _showSnackBar("Error sending message: ", isError: true);
     }
   }
 
   Future<void> _pickFile(FileType type) async {
     FilePickerResult? result = await FilePicker.platform.pickFiles(type: type);
-    if (result != null) {
+    if (result != null && result.files.single.path != null) {
       File file = File(result.files.single.path!);
       String extension = result.files.single.extension ?? '';
-      String fileName = "${DateTime.now().millisecondsSinceEpoch}.$extension";
-<<<<<<< HEAD
+      String fileName = ".";
       try {
         await supabase.storage.from('chat_files').upload(fileName, file);
-        final url = supabase.storage.from('chat_files').getPublicUrl(fileName);
-        _sendMessage(fileUrl: url);
-=======
-      
-      try {
-        await supabase.storage.from('chat_files').upload(
-          fileName,
-          file,
-        );
-        
-        final String publicUrl = supabase.storage.from('chat_files').getPublicUrl(fileName);
+        final String publicUrl = supabase.storage
+            .from('chat_files')
+            .getPublicUrl(fileName);
         _sendMessage(fileUrl: publicUrl);
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
       } catch (e) {
-        debugPrint("Upload error: $e");
+        debugPrint("Upload error: ");
+        _showSnackBar("Upload error: ", isError: true);
       }
     }
   }
@@ -263,22 +203,14 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _startRecording() async {
     try {
       if (await _audioRecorder.hasPermission()) {
-<<<<<<< HEAD
-        final dir = await getTemporaryDirectory();
-        final path =
-            '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
-        await _audioRecorder.start(const RecordConfig(), path: path);
-=======
         final directory = await getTemporaryDirectory();
-        final path = '${directory.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
-        
-        const config = RecordConfig();
-        await _audioRecorder.start(config, path: path);
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
+        final path = '/voice_.m4a';
+        await _audioRecorder.start(RecordConfig(), path: path);
         setState(() => _isRecording = true);
       }
     } catch (e) {
-      debugPrint("Recording error: $e");
+      debugPrint("Recording error: ");
+      _showSnackBar("Recording error: ", isError: true);
     }
   }
 
@@ -286,64 +218,48 @@ class _ChatPageState extends State<ChatPage> {
     try {
       final path = await _audioRecorder.stop();
       setState(() => _isRecording = false);
-<<<<<<< HEAD
       if (path != null) {
         File file = File(path);
-        String fileName = "voice_${DateTime.now().millisecondsSinceEpoch}.m4a";
+        String fileName = "voice_.m4a";
         await supabase.storage.from('chat_files').upload(fileName, file);
-        final url = supabase.storage.from('chat_files').getPublicUrl(fileName);
-        _sendMessage(fileUrl: url);
-=======
-      
-      if (path != null) {
-        File file = File(path);
-        String fileName = "voice_${DateTime.now().millisecondsSinceEpoch}.m4a";
-        
-        await supabase.storage.from('chat_files').upload(
-          fileName,
-          file,
-        );
-        
-        final String publicUrl = supabase.storage.from('chat_files').getPublicUrl(fileName);
+        final String publicUrl = supabase.storage
+            .from('chat_files')
+            .getPublicUrl(fileName);
         _sendMessage(fileUrl: publicUrl);
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
       }
     } catch (e) {
-      debugPrint("Stop recording error: $e");
+      debugPrint("Stop recording error: ");
+      _showSnackBar("Stop recording error: ", isError: true);
     }
   }
 
   Future<void> _deleteMessage(String chatId) async {
     try {
       await supabase.from('tbl_chat').delete().eq('chat_id', chatId);
+      setState(() {
+        _messages.removeWhere((m) => m['chat_id'].toString() == chatId);
+      });
     } catch (e) {
-      debugPrint("Delete error: $e");
+      debugPrint("Delete error: ");
     }
   }
 
   Future<void> _clearChat() async {
-    final myId = supabase.auth.currentUser!.id;
+    final myId = supabase.auth.currentUser?.id;
+    if (myId == null) return;
     try {
       await supabase
           .from('tbl_chat')
           .delete()
-<<<<<<< HEAD
           .or(
-            'and(from_psychologistid.eq.$myId,to_parentid.eq.${widget.receiverId}),and(from_parentid.eq.${widget.receiverId},to_psychologistid.eq.$myId)',
+            'and(from_psychologistid.eq.,to_parentid.eq.),and(from_parentid.eq.,to_psychologistid.eq.)',
           );
       setState(() => _messages.clear());
-=======
-          .or('and(from_psychologistid.eq.$myId,to_parentid.eq.${widget.receiverId}),and(from_parentid.eq.${widget.receiverId},to_psychologistid.eq.$myId)');
-      setState(() {
-        _messages.clear();
-      });
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
     } catch (e) {
-      debugPrint("Clear chat error: $e");
+      debugPrint("Clear chat error: ");
     }
   }
 
-<<<<<<< HEAD
   void _showSnackBar(String msg, {bool isError = false}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -362,252 +278,8 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final initials = widget.receiverName
-        .trim()
-        .split(' ')
-        .map((e) => e.isNotEmpty ? e[0] : '')
-        .take(2)
-        .join()
-        .toUpperCase();
-
-    return Scaffold(
-      backgroundColor: background,
-      appBar: AppBar(
-        backgroundColor: surface,
-        elevation: 0,
-        scrolledUnderElevation: 0.5,
-        shadowColor: rule,
-        leading: Padding(
-          padding: const EdgeInsets.all(10),
-          child: GestureDetector(
-            onTap: () => Navigator.pop(context),
-            child: Container(
-              decoration: BoxDecoration(
-                color: background,
-                shape: BoxShape.circle,
-                border: Border.all(color: rule),
-              ),
-              child: const Icon(
-                Icons.arrow_back_ios_new_rounded,
-                color: primary,
-                size: 14,
-              ),
-            ),
-          ),
-=======
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFFBF9FF),
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0.5,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: primaryPurple, size: 20),
-          onPressed: () => Navigator.pop(context),
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
-        ),
-        titleSpacing: 0,
-        title: Row(
-          children: [
-<<<<<<< HEAD
-            // Avatar
-            Container(
-              padding: const EdgeInsets.all(2),
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(
-                  colors: [medium, primary],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-              ),
-              child: CircleAvatar(
-                radius: 18,
-                backgroundColor: soft,
-                backgroundImage: widget.receiverPhoto != null
-                    ? NetworkImage(widget.receiverPhoto!)
-                    : null,
-                child: widget.receiverPhoto == null
-                    ? Text(
-                        initials,
-                        style: GoogleFonts.playfairDisplay(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: primary,
-                        ),
-                      )
-                    : null,
-              ),
-=======
-            CircleAvatar(
-              radius: 18,
-              backgroundColor: lightLavender,
-              backgroundImage: widget.receiverPhoto != null ? NetworkImage(widget.receiverPhoto!) : null,
-              child: widget.receiverPhoto == null ? const Icon(Icons.person, color: primaryPurple, size: 20) : null,
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.receiverName,
-<<<<<<< HEAD
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: inkDark,
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF3D9A6B),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      const Text(
-                        "Online",
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: Color(0xFF3D9A6B),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-=======
-                    style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black),
-                  ),
-                  const Text("Online", style: TextStyle(fontSize: 10, color: Colors.green, fontWeight: FontWeight.w600)),
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          IconButton(
-<<<<<<< HEAD
-            icon: const Icon(Icons.call_outlined, color: primary, size: 20),
-            onPressed: () => _showSnackBar("Calling feature coming soon"),
-=======
-            icon: const Icon(Icons.call_outlined, color: primaryPurple),
-            onPressed: () {
-               ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Calling feature coming soon...")));
-            },
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
-          ),
-          PopupMenuButton<String>(
-            onSelected: (value) {
-              if (value == 'clear') _clearChat();
-            },
-<<<<<<< HEAD
-            icon: const Icon(Icons.more_vert, color: primary, size: 20),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            color: surface,
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'clear',
-                child: Row(
-                  children: [
-                    Icon(Icons.delete_outline_rounded, color: danger, size: 18),
-                    const SizedBox(width: 10),
-                    const Text(
-                      "Clear Chat",
-                      style: TextStyle(
-                        color: danger,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-=======
-            itemBuilder: (context) => [
-              const PopupMenuItem(value: 'clear', child: Text("Clear Chat")),
-            ],
-            icon: const Icon(Icons.more_vert, color: primaryPurple),
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: _isLoading
-<<<<<<< HEAD
-                ? const Center(
-                    child: CircularProgressIndicator(
-                      color: primary,
-                      strokeWidth: 2,
-                    ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 16,
-                    ),
-=======
-                ? const Center(child: CircularProgressIndicator(color: primaryPurple))
-                : ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
-                    reverse: true,
-                    controller: _scrollController,
-                    itemCount: _messages.length,
-                    itemBuilder: (context, index) {
-                      final msg = _messages[index];
-<<<<<<< HEAD
-                      final isMe = msg['from_psychologistid'] != null;
-                      // Date separator
-                      bool showDate = false;
-                      if (index == _messages.length - 1) {
-                        showDate = true;
-                      } else {
-                        final curr = DateTime.parse(msg['created_at']);
-                        final prev = DateTime.parse(
-                          _messages[index + 1]['created_at'],
-                        );
-                        showDate = !_isSameDay(curr, prev);
-                      }
-                      return Column(
-                        children: [
-                          if (showDate) _buildDateDivider(msg['created_at']),
-                          _buildMessageBubble(msg, isMe),
-                        ],
-                      );
-=======
-                      // Check sender type
-                      final isMe = msg['from_psychologistid'] != null; 
-                      return _buildMessageBubble(msg, isMe);
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
-                    },
-                  ),
-          ),
-          if (_replyingToMessage != null) _buildReplyPreview(),
-          _buildMessageInput(),
-        ],
-      ),
-    );
-  }
-
-<<<<<<< HEAD
   bool _isSameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
-
-  // ─── DATE DIVIDER ─────────────────────────────────────────────────────────────
 
   Widget _buildDateDivider(String createdAt) {
     final date = DateTime.parse(createdAt);
@@ -616,33 +288,31 @@ class _ChatPageState extends State<ChatPage> {
     final yesterday = today.subtract(const Duration(days: 1));
     final msgDay = DateTime(date.year, date.month, date.day);
     String label;
-    if (msgDay == today)
-      label = "Today";
-    else if (msgDay == yesterday)
-      label = "Yesterday";
-    else
+    if (msgDay == today) {
+      label = 'Today';
+    } else if (msgDay == yesterday) {
+      label = 'Yesterday';
+    } else {
       label = DateFormat('MMM d, yyyy').format(date);
+    }
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         children: [
           const Expanded(child: Divider(color: rule)),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: soft.withOpacity(0.6),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 10,
-                  color: inkMuted,
-                  fontWeight: FontWeight.w700,
-                ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: soft.withOpacity(0.6),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 10,
+                color: inkMuted,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
@@ -652,15 +322,99 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  // ─── MESSAGE BUBBLE ───────────────────────────────────────────────────────────
+  Widget _buildRepliedHeader(String replyId, bool isMe) {
+    final repliedMsg = _messages.firstWhere(
+      (m) => m['chat_id'].toString() == replyId,
+      orElse: () => {},
+    );
+    if (repliedMsg.isEmpty) return const SizedBox();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: soft.withOpacity(0.5),
+        borderRadius: BorderRadius.circular(10),
+        border: Border(left: BorderSide(color: primary, width: 3)),
+      ),
+      child: Text(
+        repliedMsg['chat_content'] ?? 'Attachment',
+        style: const TextStyle(
+          fontSize: 11,
+          color: inkMuted,
+          fontStyle: FontStyle.italic,
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+  }
 
-=======
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
+  Widget _buildReplyPreview() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: surface,
+        border: Border(top: BorderSide(color: rule)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 3,
+            height: 36,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [deep, primary],
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+              ),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Replying to',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: primary,
+                  ),
+                ),
+                Text(
+                  _replyingToMessage?['chat_content'] ?? 'Attachment',
+                  style: const TextStyle(fontSize: 12, color: inkMuted),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          GestureDetector(
+            onTap: () => setState(() {
+              _replyingToMessage = null;
+              _replyToId = null;
+            }),
+            child: Container(
+              padding: const EdgeInsets.all(5),
+              decoration: BoxDecoration(
+                color: background,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(Icons.close_rounded, size: 14, color: inkMuted),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildMessageBubble(Map<String, dynamic> msg, bool isMe) {
     final timestamp = DateTime.parse(msg['created_at']);
     final timeStr = DateFormat('hh:mm a').format(timestamp);
-    final fileUrl = msg['chat_file']?.toString() ?? "";
-<<<<<<< HEAD
+    final fileUrl = msg['chat_file']?.toString() ?? '';
     final isImage = fileUrl.toLowerCase().contains(
       RegExp(r'\.(jpg|jpeg|png|gif)'),
     );
@@ -693,37 +447,12 @@ class _ChatPageState extends State<ChatPage> {
                       )
                     : null,
                 color: isMe ? null : surface,
-=======
-    final isImage = fileUrl.toLowerCase().contains(RegExp(r'\.(jpg|jpeg|png|gif)'));
-    final isVoice = fileUrl.toLowerCase().contains('.m4a');
-    final isFile = fileUrl.isNotEmpty && !isImage && !isVoice;
-    
-    return GestureDetector(
-      onLongPress: () {
-        _showOptions(msg, isMe);
-      },
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-        child: Column(
-          crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-          children: [
-            if (msg['chat_replyto'] != null) ...[
-               _buildRepliedMessageHeader(msg['chat_replyto'].toString(), isMe),
-            ],
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.75),
-              decoration: BoxDecoration(
-                color: isMe ? primaryPurple : Colors.white,
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
                 borderRadius: BorderRadius.only(
                   topLeft: const Radius.circular(16),
                   topRight: const Radius.circular(16),
                   bottomLeft: isMe ? const Radius.circular(16) : Radius.zero,
                   bottomRight: isMe ? Radius.zero : const Radius.circular(16),
                 ),
-<<<<<<< HEAD
                 border: isMe ? null : Border.all(color: rule),
                 boxShadow: [
                   BoxShadow(
@@ -733,10 +462,6 @@ class _ChatPageState extends State<ChatPage> {
                     blurRadius: 8,
                     offset: const Offset(0, 3),
                   ),
-=======
-                boxShadow: [
-                  BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 5, offset: const Offset(0, 2))
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
                 ],
               ),
               child: Column(
@@ -744,16 +469,12 @@ class _ChatPageState extends State<ChatPage> {
                 children: [
                   if (isImage)
                     ClipRRect(
-<<<<<<< HEAD
                       borderRadius: BorderRadius.circular(10),
                       child: CachedNetworkImage(
                         imageUrl: fileUrl,
                         placeholder: (_, __) => Container(
                           height: 150,
-                          decoration: BoxDecoration(
-                            color: soft.withOpacity(0.3),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
+                          color: soft.withOpacity(0.3),
                         ),
                         errorWidget: (_, __, ___) => const Icon(
                           Icons.broken_image_outlined,
@@ -785,7 +506,7 @@ class _ChatPageState extends State<ChatPage> {
                           const SizedBox(width: 8),
                           Flexible(
                             child: Text(
-                              "Attachment",
+                              'Attachment',
                               style: TextStyle(
                                 color: isMe ? Colors.white : inkDark,
                                 fontSize: 13,
@@ -808,36 +529,10 @@ class _ChatPageState extends State<ChatPage> {
                       ),
                     ),
                   ],
-=======
-                      borderRadius: BorderRadius.circular(8),
-                      child: CachedNetworkImage(
-                        imageUrl: fileUrl,
-                        placeholder: (context, url) => Container(height: 150, color: Colors.grey[200]),
-                        errorWidget: (context, url, error) => const Icon(Icons.error),
-                      ),
-                    ),
-                  if (isVoice)
-                    _VoicePlayer(url: fileUrl, isMe: isMe),
-                  if (isFile)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.insert_drive_file, color: isMe ? Colors.white : primaryPurple),
-                        const SizedBox(width: 8),
-                        Flexible(child: Text("Attachment", style: TextStyle(color: isMe ? Colors.white : Colors.black87, fontSize: 13))),
-                      ],
-                    ),
-                  if (msg['chat_content'] != null && msg['chat_content'].toString().isNotEmpty)
-                    Text(
-                      msg['chat_content'],
-                      style: TextStyle(color: isMe ? Colors.white : Colors.black87, fontSize: 14),
-                    ),
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
                   const SizedBox(height: 4),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-<<<<<<< HEAD
                       Text(
                         timeStr,
                         style: TextStyle(
@@ -858,13 +553,6 @@ class _ChatPageState extends State<ChatPage> {
                           color: Colors.white.withOpacity(0.65),
                         ),
                       ],
-=======
-                      Text(timeStr, style: TextStyle(color: isMe ? Colors.white70 : inkMuted, fontSize: 9)),
-                      if (isMe) ...[
-                        const SizedBox(width: 4),
-                        Icon(msg['chat_isread'] == true ? Icons.done_all : Icons.done, size: 12, color: Colors.white70),
-                      ]
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
                     ],
                   ),
                 ],
@@ -875,140 +563,6 @@ class _ChatPageState extends State<ChatPage> {
       ),
     );
   }
-
-<<<<<<< HEAD
-  Widget _buildRepliedHeader(String replyId, bool isMe) {
-    final repliedMsg = _messages.firstWhere(
-      (m) => m['chat_id'].toString() == replyId,
-      orElse: () => {},
-    );
-    if (repliedMsg.isEmpty) return const SizedBox();
-    return Container(
-      margin: const EdgeInsets.only(bottom: 3),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: soft.withOpacity(0.5),
-        borderRadius: BorderRadius.circular(10),
-        border: Border(left: BorderSide(color: primary, width: 3)),
-      ),
-      child: Text(
-        repliedMsg['chat_content'] ?? "Attachment",
-        style: const TextStyle(
-          fontSize: 11,
-          color: inkMuted,
-          fontStyle: FontStyle.italic,
-        ),
-=======
-  Widget _buildRepliedMessageHeader(String replyId, bool isMe) {
-    final repliedMsg = _messages.firstWhere((m) => m['chat_id'].toString() == replyId, orElse: () => {});
-    if (repliedMsg.isEmpty) return const SizedBox();
-    
-    return Container(
-      margin: const EdgeInsets.only(bottom: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: lightLavender.withOpacity(0.5),
-        borderRadius: BorderRadius.circular(8),
-        border: Border(left: BorderSide(color: primaryPurple, width: 3)),
-      ),
-      child: Text(
-        repliedMsg['chat_content'] ?? "Attachment",
-        style: const TextStyle(fontSize: 11, color: inkMuted, fontStyle: FontStyle.italic),
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-    );
-  }
-
-<<<<<<< HEAD
-  // ─── REPLY PREVIEW ───────────────────────────────────────────────────────────
-
-  Widget _buildReplyPreview() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: BoxDecoration(
-        color: surface,
-        border: Border(top: BorderSide(color: rule)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 3,
-            height: 36,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [deep, primary],
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-              ),
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          const SizedBox(width: 10),
-=======
-  Widget _buildReplyPreview() {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      color: Colors.white,
-      child: Row(
-        children: [
-          Container(width: 4, height: 40, color: primaryPurple),
-          const SizedBox(width: 12),
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-<<<<<<< HEAD
-                const Text(
-                  "Replying to",
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    color: primary,
-                  ),
-                ),
-                Text(
-                  _replyingToMessage?['chat_content'] ?? "Attachment",
-                  style: const TextStyle(fontSize: 12, color: inkMuted),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          GestureDetector(
-            onTap: () => setState(() {
-              _replyingToMessage = null;
-              _replyToId = null;
-            }),
-            child: Container(
-              padding: const EdgeInsets.all(5),
-              decoration: BoxDecoration(
-                color: background,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Icon(Icons.close_rounded, size: 14, color: inkMuted),
-            ),
-=======
-                const Text("Replying to", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: primaryPurple)),
-                Text(_replyingToMessage?['chat_content'] ?? "Attachment", style: const TextStyle(fontSize: 13, color: inkMuted), maxLines: 1),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.close, size: 20),
-            onPressed: () => setState(() { _replyingToMessage = null; _replyToId = null; }),
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
-          ),
-        ],
-      ),
-    );
-  }
-
-<<<<<<< HEAD
-  // ─── MESSAGE INPUT ───────────────────────────────────────────────────────────
 
   Widget _buildMessageInput() {
     final hasText = _messageController.text.trim().isNotEmpty;
@@ -1022,7 +576,6 @@ class _ChatPageState extends State<ChatPage> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            // Attach button
             GestureDetector(
               onTap: _showAttachmentSheet,
               child: Container(
@@ -1035,8 +588,6 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ),
             const SizedBox(width: 10),
-
-            // Text field
             Expanded(
               child: Container(
                 constraints: const BoxConstraints(maxHeight: 120),
@@ -1059,7 +610,7 @@ class _ChatPageState extends State<ChatPage> {
                     fontWeight: FontWeight.w500,
                   ),
                   decoration: InputDecoration(
-                    hintText: "Type a message...",
+                    hintText: 'Type a message...',
                     border: InputBorder.none,
                     hintStyle: TextStyle(
                       fontSize: 13.5,
@@ -1067,44 +618,11 @@ class _ChatPageState extends State<ChatPage> {
                     ),
                     isDense: true,
                     contentPadding: const EdgeInsets.symmetric(vertical: 10),
-=======
-  Widget _buildMessageInput() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      color: Colors.white,
-      child: SafeArea(
-        child: Row(
-          children: [
-            IconButton(
-              icon: const Icon(Icons.add_circle_outline, color: primaryPurple),
-              onPressed: () {
-                _showAttachmentSheet();
-              },
-            ),
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: BoxDecoration(
-                  color: lightLavender.withOpacity(0.5),
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: TextField(
-                  controller: _messageController,
-                  maxLines: 4,
-                  minLines: 1,
-                  decoration: const InputDecoration(
-                    hintText: "Type a message...",
-                    border: InputBorder.none,
-                    hintStyle: TextStyle(fontSize: 14, color: inkMuted),
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
                   ),
                 ),
               ),
             ),
-<<<<<<< HEAD
             const SizedBox(width: 10),
-
-            // Send / Mic button
             GestureDetector(
               onTap: hasText
                   ? () => _sendMessage(text: _messageController.text)
@@ -1141,31 +659,6 @@ class _ChatPageState extends State<ChatPage> {
                       : (hasText ? Icons.send_rounded : Icons.mic_outlined),
                   color: Colors.white,
                   size: 20,
-=======
-            const SizedBox(width: 8),
-            GestureDetector(
-              onLongPress: _startRecording,
-              onLongPressUp: _stopRecording,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: primaryPurple,
-                  shape: BoxShape.circle,
-                  boxShadow: _isRecording ? [BoxShadow(color: Colors.red.withOpacity(0.5), blurRadius: 10, spreadRadius: 2)] : [],
-                ),
-                child: Center(
-                  child: IconButton(
-                    constraints: BoxConstraints(),
-                    padding: EdgeInsets.zero,
-                    onPressed: () {
-                      if (_messageController.text.trim().isNotEmpty) {
-                        _sendMessage(text: _messageController.text);
-                      }
-                    },
-                    icon: Icon(_isRecording ? Icons.mic : (_messageController.text.isEmpty ? Icons.mic : Icons.send), color: Colors.white, size: 20),
-                  ),
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
                 ),
               ),
             ),
@@ -1174,9 +667,6 @@ class _ChatPageState extends State<ChatPage> {
       ),
     );
   }
-
-<<<<<<< HEAD
-  // ─── ATTACHMENT SHEET ────────────────────────────────────────────────────────
 
   void _showAttachmentSheet() {
     showModalBottomSheet(
@@ -1201,7 +691,7 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ),
             Text(
-              "Share Media",
+              'Share Media',
               style: GoogleFonts.playfairDisplay(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
@@ -1214,7 +704,7 @@ class _ChatPageState extends State<ChatPage> {
               children: [
                 _sheetItem(
                   Icons.image_outlined,
-                  "Gallery",
+                  'Gallery',
                   [medium, primary],
                   () {
                     Navigator.pop(context);
@@ -1223,7 +713,7 @@ class _ChatPageState extends State<ChatPage> {
                 ),
                 _sheetItem(
                   Icons.insert_drive_file_outlined,
-                  "Document",
+                  'Document',
                   [const Color(0xFFD4820A), const Color(0xFFB86E00)],
                   () {
                     Navigator.pop(context);
@@ -1232,7 +722,7 @@ class _ChatPageState extends State<ChatPage> {
                 ),
                 _sheetItem(
                   Icons.camera_alt_outlined,
-                  "Camera",
+                  'Camera',
                   [const Color(0xFF3D9A6B), const Color(0xFF2D7A57)],
                   () async {
                     Navigator.pop(context);
@@ -1240,50 +730,19 @@ class _ChatPageState extends State<ChatPage> {
                       source: ImageSource.camera,
                     );
                     if (image != null) {
-                      // handle camera image
+                      final file = File(image.path);
+                      await _pickFile(FileType.image);
                     }
                   },
                 ),
               ],
             ),
-=======
-  void _showAttachmentSheet() {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (context) => Container(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-             GridView.count(
-               shrinkWrap: true,
-               crossAxisCount: 3,
-               children: [
-                 _buildSheetItem(Icons.image, "Gallery", () {
-                   Navigator.pop(context);
-                   _pickFile(FileType.image);
-                 }),
-                 _buildSheetItem(Icons.insert_drive_file, "Document", () {
-                    Navigator.pop(context);
-                    _pickFile(FileType.any);
-                 }),
-                 _buildSheetItem(Icons.camera_alt, "Camera", () async {
-                    Navigator.pop(context);
-                    final ImagePicker picker = ImagePicker();
-                    final XFile? image = await picker.pickImage(source: ImageSource.camera);
-                    // Handle camera image...
-                 }),
-               ],
-             )
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
           ],
         ),
       ),
     );
   }
 
-<<<<<<< HEAD
   Widget _sheetItem(
     IconData icon,
     String label,
@@ -1328,8 +787,6 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  // ─── OPTIONS SHEET ───────────────────────────────────────────────────────────
-
   void _showOptions(Map<String, dynamic> msg, bool isMe) {
     showModalBottomSheet(
       context: context,
@@ -1366,40 +823,9 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               ),
               title: const Text(
-                "Reply",
+                'Reply',
                 style: TextStyle(fontWeight: FontWeight.w700, color: inkDark),
               ),
-=======
-  Widget _buildSheetItem(IconData icon, String label, VoidCallback onTap) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        GestureDetector(
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(color: lightLavender, shape: BoxShape.circle),
-            child: Icon(icon, color: primaryPurple),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(label, style: const TextStyle(fontSize: 12, color: Colors.black87)),
-      ],
-    );
-  }
-
-  void _showOptions(Map<String, dynamic> msg, bool isMe) {
-    showModalBottomSheet(
-      context: context,
-      builder: (context) => Container(
-        padding: const EdgeInsets.symmetric(vertical: 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.reply),
-              title: const Text("Reply"),
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
               onTap: () {
                 Navigator.pop(context);
                 setState(() {
@@ -1410,7 +836,6 @@ class _ChatPageState extends State<ChatPage> {
             ),
             if (isMe)
               ListTile(
-<<<<<<< HEAD
                 leading: Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
@@ -1424,13 +849,9 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                 ),
                 title: const Text(
-                  "Delete Message",
+                  'Delete Message',
                   style: TextStyle(fontWeight: FontWeight.w700, color: danger),
                 ),
-=======
-                leading: const Icon(Icons.delete, color: Colors.red),
-                title: const Text("Delete", style: TextStyle(color: Colors.red)),
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
                 onTap: () {
                   Navigator.pop(context);
                   _deleteMessage(msg['chat_id'].toString());
@@ -1441,13 +862,199 @@ class _ChatPageState extends State<ChatPage> {
       ),
     );
   }
+
+  @override
+  Widget build(BuildContext context) {
+    final initials = widget.receiverName
+        .trim()
+        .split(' ')
+        .map((e) => e.isNotEmpty ? e[0] : '')
+        .take(2)
+        .join()
+        .toUpperCase();
+
+    return Scaffold(
+      backgroundColor: background,
+      appBar: AppBar(
+        backgroundColor: surface,
+        elevation: 0,
+        scrolledUnderElevation: 0.5,
+        shadowColor: rule,
+        leading: Padding(
+          padding: const EdgeInsets.all(10),
+          child: GestureDetector(
+            onTap: () => Navigator.pop(context),
+            child: Container(
+              decoration: BoxDecoration(
+                color: background,
+                shape: BoxShape.circle,
+                border: Border.all(color: rule),
+              ),
+              child: const Icon(
+                Icons.arrow_back_ios_new_rounded,
+                color: primary,
+                size: 14,
+              ),
+            ),
+          ),
+        ),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(2),
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  colors: [medium, primary],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+              ),
+              child: CircleAvatar(
+                radius: 18,
+                backgroundColor: soft,
+                backgroundImage: widget.receiverPhoto != null
+                    ? NetworkImage(widget.receiverPhoto!)
+                    : null,
+                child: widget.receiverPhoto == null
+                    ? Text(
+                        initials,
+                        style: GoogleFonts.playfairDisplay(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: primary,
+                        ),
+                      )
+                    : null,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.receiverName,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: inkDark,
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF3D9A6B),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Text(
+                        'Online',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: Color(0xFF3D9A6B),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.call_outlined, color: primary, size: 20),
+            onPressed: () => _showSnackBar('Calling feature coming soon'),
+          ),
+          PopupMenuButton<String>(
+            onSelected: (value) {
+              if (value == 'clear') _clearChat();
+            },
+            icon: const Icon(Icons.more_vert, color: primary, size: 20),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            color: surface,
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'clear',
+                child: Row(
+                  children: const [
+                    Icon(
+                      Icons.delete_outline_rounded,
+                      color: Color(0xFF9B3A5A),
+                      size: 18,
+                    ),
+                    SizedBox(width: 10),
+                    Text(
+                      'Clear Chat',
+                      style: TextStyle(
+                        color: Color(0xFF9B3A5A),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: _isLoading
+                ? const Center(
+                    child: CircularProgressIndicator(
+                      color: primary,
+                      strokeWidth: 2,
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 16,
+                    ),
+                    reverse: true,
+                    controller: _scrollController,
+                    itemCount: _messages.length,
+                    itemBuilder: (context, index) {
+                      final msg = _messages[index];
+                      final isMe = msg['from_psychologistid'] != null;
+                      bool showDate = false;
+                      if (index == _messages.length - 1) {
+                        showDate = true;
+                      } else {
+                        final curr = DateTime.parse(msg['created_at']);
+                        final prev = DateTime.parse(
+                          _messages[index + 1]['created_at'],
+                        );
+                        showDate = !_isSameDay(curr, prev);
+                      }
+
+                      return Column(
+                        children: [
+                          if (showDate) _buildDateDivider(msg['created_at']),
+                          _buildMessageBubble(msg, isMe),
+                        ],
+                      );
+                    },
+                  ),
+          ),
+          if (_replyingToMessage != null) _buildReplyPreview(),
+          _buildMessageInput(),
+        ],
+      ),
+    );
+  }
 }
 
-<<<<<<< HEAD
-// ─── VOICE PLAYER ────────────────────────────────────────────────────────────
-
-=======
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
 class _VoicePlayer extends StatefulWidget {
   final String url;
   final bool isMe;
@@ -1463,12 +1070,6 @@ class _VoicePlayerState extends State<_VoicePlayer> {
   Duration _duration = Duration.zero;
   Duration _position = Duration.zero;
 
-<<<<<<< HEAD
-  static const Color primary = Color(0xFF7B5EA7);
-  static const Color inkMuted = Color(0xFF7B6A9A);
-
-=======
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
   @override
   void initState() {
     super.initState();
@@ -1483,10 +1084,14 @@ class _VoicePlayerState extends State<_VoicePlayer> {
     super.dispose();
   }
 
-<<<<<<< HEAD
+  static const Color _voicePrimary = Color(0xFF7B5EA7);
+  static const Color _voiceInkMuted = Color(0xFF7B6A9A);
+
   String _formatDuration(Duration d) {
-    String twoDigits(int n) => n.toString().padLeft(2, "0");
-    return "${twoDigits(d.inMinutes.remainder(60))}:${twoDigits(d.inSeconds.remainder(60))}";
+    String twoDigits(int n) => n.toString().padLeft(2, '0');
+    final minutes = twoDigits(d.inMinutes.remainder(60));
+    final seconds = twoDigits(d.inSeconds.remainder(60));
+    return '$minutes:$seconds';
   }
 
   @override
@@ -1516,7 +1121,7 @@ class _VoicePlayerState extends State<_VoicePlayer> {
               ),
               child: Icon(
                 _isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                color: widget.isMe ? Colors.white : primary,
+                color: widget.isMe ? Colors.white : _voicePrimary,
                 size: 18,
               ),
             ),
@@ -1534,7 +1139,7 @@ class _VoicePlayerState extends State<_VoicePlayer> {
                     ? _duration.inSeconds.toDouble()
                     : 1.0,
                 onChanged: (v) => _player.seek(Duration(seconds: v.toInt())),
-                activeColor: widget.isMe ? Colors.white : primary,
+                activeColor: widget.isMe ? Colors.white : _voicePrimary,
                 inactiveColor: widget.isMe
                     ? Colors.white24
                     : const Color(0xFFE6DDF5),
@@ -1544,7 +1149,9 @@ class _VoicePlayerState extends State<_VoicePlayer> {
           Text(
             _formatDuration(_duration - _position),
             style: TextStyle(
-              color: widget.isMe ? Colors.white.withOpacity(0.7) : inkMuted,
+              color: widget.isMe
+                  ? Colors.white.withOpacity(0.7)
+                  : _voiceInkMuted,
               fontSize: 9,
               fontWeight: FontWeight.w600,
             ),
@@ -1553,53 +1160,4 @@ class _VoicePlayerState extends State<_VoicePlayer> {
       ),
     );
   }
-=======
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          icon: Icon(_isPlaying ? Icons.pause : Icons.play_arrow, color: widget.isMe ? Colors.white : const Color(0xFF673AB7)),
-          onPressed: () async {
-            if (_isPlaying) {
-              await _player.pause();
-              setState(() => _isPlaying = false);
-            } else {
-              await _player.play(UrlSource(widget.url));
-              setState(() => _isPlaying = true);
-            }
-          },
-        ),
-        Expanded(
-          child: SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              trackHeight: 2,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
-            ),
-            child: Slider(
-              value: _position.inSeconds.toDouble(),
-              max: _duration.inSeconds.toDouble() > 0 ? _duration.inSeconds.toDouble() : 1.0,
-              onChanged: (v) => _player.seek(Duration(seconds: v.toInt())),
-              activeColor: widget.isMe ? Colors.white : const Color(0xFF673AB7),
-              inactiveColor: widget.isMe ? Colors.white24 : Colors.grey[300],
-            ),
-          ),
-        ),
-        Text(
-          _formatDuration(_duration - _position),
-          style: TextStyle(color: widget.isMe ? Colors.white70 : const Color(0xFF7B6A9A), fontSize: 10),
-        ),
-      ],
-    );
-  }
-
-  String _formatDuration(Duration d) {
-    String twoDigits(int n) => n.toString().padLeft(2, "0");
-    String twoDigitMinutes = twoDigits(d.inMinutes.remainder(60));
-    String twoDigitSeconds = twoDigits(d.inSeconds.remainder(60));
-    return "$twoDigitMinutes:$twoDigitSeconds";
-  }
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
 }

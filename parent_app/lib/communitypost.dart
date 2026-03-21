@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:parent_app/main.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class Communitypost extends StatefulWidget {
@@ -123,6 +124,43 @@ class _CommunitypostState extends State<Communitypost>
       debugPrint("Like Sync Error: $e");
       _loadInitialLikeData();
     }
+  }
+
+  // ── Fetch posts with joined names ──────────────────────────────────────────
+
+  Future<List<Map<String, dynamic>>> _fetchPostsWithNames() async {
+    final posts = await supabase
+        .from('tbl_post')
+        .select()
+        .order('post_id', ascending: false);
+
+    final enriched = await Future.wait(
+      posts.map((post) async {
+        final p = Map<String, dynamic>.from(post);
+
+        if (p['psychologist_id'] != null) {
+          final psych = await supabase
+              .from('tbl_psychologist')
+              .select('psychologist_name')
+              .eq('psychologist_id', p['psychologist_id'])
+              .maybeSingle();
+          p['_author_name'] = psych?['psychologist_name'] ?? 'Psychologist';
+        } else if (p['parent_id'] != null) {
+          final parent = await supabase
+              .from('tbl_parent')
+              .select('parent_name')
+              .eq('parent_id', p['parent_id'])
+              .maybeSingle();
+          p['_author_name'] = parent?['parent_name'] ?? 'Parent User';
+        } else {
+          p['_author_name'] = 'Unknown';
+        }
+
+        return p;
+      }),
+    );
+
+    return enriched;
   }
 
   Future<void> _submitPost(StateSetter setModalState) async {
@@ -658,63 +696,78 @@ class _CommunitypostState extends State<Communitypost>
                     );
                   }
 
-                  final posts = snapshot.data ?? [];
-                  final filtered = posts.where((p) {
-                    final matchesTab = isShowingMyPosts
-                        ? p['parent_id'] == userId
-                        : true;
-                    final matchesSearch =
-                        searchQuery.isEmpty ||
-                        (p['post_title'] as String).toLowerCase().contains(
-                          searchQuery.toLowerCase(),
+                  // Re-fetch with joined names on every stream update
+                  return FutureBuilder<List<Map<String, dynamic>>>(
+                    future: _fetchPostsWithNames(),
+                    builder: (context, futureSnap) {
+                      if (!futureSnap.hasData) {
+                        return const Center(
+                          child: CircularProgressIndicator(
+                            color: primary,
+                            strokeWidth: 2,
+                          ),
                         );
-                    return matchesTab && matchesSearch;
-                  }).toList();
+                      }
 
-                  if (filtered.isEmpty) {
-                    return Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(20),
-                            decoration: BoxDecoration(
-                              color: soft.withOpacity(0.4),
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.forum_outlined,
-                              size: 36,
-                              color: primary,
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          Text(
-                            isShowingMyPosts
-                                ? "You haven't posted yet"
-                                : "No posts found",
-                            style: const TextStyle(
-                              color: inkMuted,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          const Text(
-                            "Be the first to share!",
-                            style: TextStyle(color: inkMuted, fontSize: 12),
-                          ),
-                        ],
-                      ),
-                    );
-                  }
+                      final posts = futureSnap.data!;
+                      final filtered = posts.where((p) {
+                        final matchesTab = isShowingMyPosts
+                            ? p['parent_id'] == userId
+                            : true;
+                        final matchesSearch =
+                            searchQuery.isEmpty ||
+                            (p['post_title'] as String).toLowerCase().contains(
+                              searchQuery.toLowerCase(),
+                            );
+                        return matchesTab && matchesSearch;
+                      }).toList();
 
-                  return ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(22, 0, 22, 32),
-                    itemCount: filtered.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 14),
-                    itemBuilder: (context, index) =>
-                        _buildPostCard(filtered[index]),
+                      if (filtered.isEmpty) {
+                        return Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(20),
+                                decoration: BoxDecoration(
+                                  color: soft.withOpacity(0.4),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.forum_outlined,
+                                  size: 36,
+                                  color: primary,
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              Text(
+                                isShowingMyPosts
+                                    ? "You haven't posted yet"
+                                    : "No posts found",
+                                style: const TextStyle(
+                                  color: inkMuted,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              const Text(
+                                "Be the first to share!",
+                                style: TextStyle(color: inkMuted, fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+
+                      return ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(22, 0, 22, 32),
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 14),
+                        itemBuilder: (context, index) =>
+                            _buildPostCard(filtered[index]),
+                      );
+                    },
                   );
                 },
               ),
@@ -889,8 +942,12 @@ class _CommunitypostState extends State<Communitypost>
     final bool isLiked = userLikes[pid] ?? false;
     final int count = likeCounts[pid] ?? 0;
     final bool isOwnPost = post['parent_id'] == supabase.auth.currentUser?.id;
+    final bool isPsychologistPost = post['psychologist_id'] != null;
     final int commentStatus =
         int.tryParse(post['comment_status'].toString()) ?? 2;
+    final String authorName =
+        post['_author_name'] ??
+        (isPsychologistPost ? 'Psychologist' : 'Parent User');
 
     return Container(
       decoration: BoxDecoration(
@@ -918,8 +975,10 @@ class _CommunitypostState extends State<Communitypost>
                   width: 40,
                   height: 40,
                   decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [medium, primary],
+                    gradient: LinearGradient(
+                      colors: isPsychologistPost
+                          ? [primary, deep]
+                          : [medium, primary],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
@@ -927,9 +986,9 @@ class _CommunitypostState extends State<Communitypost>
                   ),
                   child: Center(
                     child: Icon(
-                      isOwnPost
-                          ? Icons.person_rounded
-                          : Icons.person_outline_rounded,
+                      isPsychologistPost
+                          ? Icons.psychology_rounded
+                          : Icons.person_rounded,
                       color: Colors.white,
                       size: 20,
                     ),
@@ -940,13 +999,38 @@ class _CommunitypostState extends State<Communitypost>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        isOwnPost ? "You" : "Community Member",
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w800,
-                          color: inkDark,
-                        ),
+                      Row(
+                        children: [
+                          Text(
+                            authorName,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: inkDark,
+                            ),
+                          ),
+                          if (isPsychologistPost) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: primary.withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Text(
+                                "Expert",
+                                style: TextStyle(
+                                  fontSize: 9,
+                                  color: primary,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                       Row(
                         children: [
@@ -1057,7 +1141,7 @@ class _CommunitypostState extends State<Communitypost>
               ),
             ),
 
-          // ── Like row ─────────────────────────────────────────────────────
+          // ── Like & Comment row ────────────────────────────────────────────
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
             child: Row(
@@ -1148,7 +1232,6 @@ class _CommunitypostState extends State<Communitypost>
                       ),
                     ),
                   ),
-<<<<<<< HEAD
               ],
             ),
           ),
@@ -1510,356 +1593,11 @@ class _CommentSheetState extends State<_CommentSheet> {
                     ],
                   ),
                 ),
-=======
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
               ],
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  void _showCommentsSheet(int postId, String? ownerId) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => _CommentSheet(
-        postId: postId,
-        postOwnerId: ownerId,
-        supabase: supabase,
       ),
     );
   }
 }
-
-class _CommentSheet extends StatefulWidget {
-  final int postId;
-  final String? postOwnerId;
-  final SupabaseClient supabase;
-  const _CommentSheet({
-    required this.postId,
-    this.postOwnerId,
-    required this.supabase,
-  });
-
-  @override
-  State<_CommentSheet> createState() => _CommentSheetState();
-}
-
-class _CommentSheetState extends State<_CommentSheet> {
-  final TextEditingController _commentController = TextEditingController();
-  int? _replyingToId;
-  String? _replyingToName;
-  bool _isSending = false;
-
-  Future<void> _submitComment() async {
-    final content = _commentController.text.trim();
-    if (content.isEmpty) return;
-
-    setState(() => _isSending = true);
-    try {
-      final userId = widget.supabase.auth.currentUser?.id;
-      await widget.supabase.from('tbl_comment').insert({
-        'post_id': widget.postId,
-        'parent_id': userId,
-        'comment_content': content,
-        'parent_comment_id': _replyingToId,
-      });
-      _commentController.clear();
-      setState(() {
-        _replyingToId = null;
-        _replyingToName = null;
-      });
-    } catch (e) {
-      debugPrint("Comment Error: $e");
-    } finally {
-      setState(() => _isSending = false);
-    }
-  }
-
-  Future<void> _deleteComment(int commentId) async {
-    try {
-      await widget.supabase
-          .from('tbl_comment')
-          .delete()
-          .eq('comment_id', commentId);
-    } catch (e) {
-      debugPrint("Delete Error: $e");
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final userId = widget.supabase.auth.currentUser?.id;
-
-    return Container(
-      height: MediaQuery.of(context).size.height * 0.75,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      child: Column(
-        children: [
-          Container(
-            width: 40,
-            height: 4,
-            margin: const EdgeInsets.symmetric(vertical: 12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFE6DDF5),
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              children: [
-                Text(
-                  "Comments",
-                  style: GoogleFonts.playfairDisplay(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: const Color(0xFF2D1B5E),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 24),
-          Expanded(
-            child: StreamBuilder<List<Map<String, dynamic>>>(
-              stream: widget.supabase
-                  .from('tbl_comment')
-                  .stream(primaryKey: ['comment_id'])
-                  .eq('post_id', widget.postId)
-                  .order('comment_id', ascending: true),
-              builder: (context, snapshot) {
-                if (!snapshot.hasData) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                final allComments = snapshot.data!;
-                final rootComments = allComments
-                    .where((c) => c['parent_comment_id'] == null)
-                    .toList();
-
-                if (rootComments.isEmpty) {
-                  return Center(
-                    child: Text(
-                      "No comments yet",
-                      style: TextStyle(color: Colors.grey[400]),
-                    ),
-                  );
-                }
-
-                return ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  itemCount: rootComments.length,
-                  itemBuilder: (context, index) {
-                    final comment = rootComments[index];
-                    final replies = allComments
-                        .where(
-                          (c) => c['parent_comment_id'] == comment['comment_id'],
-                        )
-                        .toList();
-
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _buildCommentItem(comment, userId, isReply: false),
-                        ...replies.map(
-                          (r) => Padding(
-                            padding: const EdgeInsets.only(left: 32),
-                            child: _buildCommentItem(r, userId, isReply: true),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-          if (_replyingToId != null)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-              color: const Color(0xFFF0EBF9),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      "Replying to $_replyingToName",
-                      style: const TextStyle(fontSize: 12, color: Color(0xFF7B5EA7)),
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: () => setState(() {
-                      _replyingToId = null;
-                      _replyingToName = null;
-                    }),
-                    child: const Icon(Icons.close, size: 16, color: Colors.grey),
-                  ),
-                ],
-              ),
-            ),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _commentController,
-                      decoration: InputDecoration(
-                        hintText: "Add a comment...",
-                        filled: true,
-                        fillColor: const Color(0xFFF0EBF9),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 10,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(20),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  GestureDetector(
-                    onTap: _isSending ? null : _submitComment,
-                    child: Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF7B5EA7),
-                        shape: BoxShape.circle,
-                      ),
-                      child: _isSending
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                color: Colors.white,
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : const Icon(Icons.send_rounded, color: Colors.white, size: 20),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCommentItem(
-    Map<String, dynamic> comment,
-    String? currentUserId, {
-    required bool isReply,
-  }) {
-    final bool isOwnComment = (comment['parent_id'] == currentUserId ||
-        comment['psychologist_id'] == currentUserId);
-    final bool isPostOwner = (widget.postOwnerId == currentUserId);
-    final bool canDelete = isOwnComment || isPostOwner;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          CircleAvatar(
-            radius: 14,
-            backgroundColor: const Color(0xFFA688D4),
-            child: Icon(
-              comment['psychologist_id'] != null
-                  ? Icons.psychology
-                  : Icons.person,
-              size: 14,
-              color: Colors.white,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF0EBF9),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        comment['psychologist_id'] != null
-                            ? "Psychologist"
-                            : (comment['parent_id'] == currentUserId
-                                ? "You"
-                                : "Parent"),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF2D1B5E),
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        comment['comment_content'] ?? "",
-                        style: const TextStyle(fontSize: 13, color: Colors.black87),
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(left: 4, top: 4),
-                  child: Row(
-                    children: [
-                      if (!isReply)
-                        GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              _replyingToId = comment['comment_id'];
-                              _replyingToName = comment['psychologist_id'] != null
-                                  ? "Psychologist"
-                                  : "Parent";
-                            });
-                          },
-                          child: const Text(
-                            "Reply",
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF7B5EA7),
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      if (canDelete) ...[
-                        if (!isReply) const SizedBox(width: 16),
-                        GestureDetector(
-                          onTap: () => _deleteComment(comment['comment_id']),
-                          child: const Text(
-                            "Delete",
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Colors.red,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }

@@ -59,7 +59,6 @@ class _ChatListState extends State<ChatList> {
     return Scaffold(
       backgroundColor: const Color(0xFFF0EBF9),
       appBar: AppBar(
-<<<<<<< HEAD
         title: Text(
           "Messages",
           style: GoogleFonts.playfairDisplay(
@@ -67,42 +66,22 @@ class _ChatListState extends State<ChatList> {
             color: const Color(0xFF2D1B5E),
           ),
         ),
-=======
-        title: Text("Messages", style: GoogleFonts.playfairDisplay(fontWeight: FontWeight.bold, color: const Color(0xFF2D1B5E))),
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
         backgroundColor: Colors.transparent,
         elevation: 0,
         centerTitle: true,
         leading: IconButton(
-<<<<<<< HEAD
           icon: const Icon(
             Icons.arrow_back_ios_new_rounded,
             color: Color(0xFF7B5EA7),
             size: 18,
           ),
-=======
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Color(0xFF7B5EA7), size: 18),
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
           onPressed: () => Navigator.pop(context),
         ),
       ),
       body: _isLoading
-<<<<<<< HEAD
           ? const Center(
               child: CircularProgressIndicator(color: Color(0xFF7B5EA7)),
             )
-          : _chats.isEmpty
-          ? _buildEmptyState()
-          : ListView.builder(
-              padding: const EdgeInsets.all(20),
-              itemCount: _chats.length,
-              itemBuilder: (context, index) {
-                final chat = _chats[index];
-                return _buildChatCard(chat);
-              },
-            ),
-=======
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFF7B5EA7)))
           : _chats.isEmpty
               ? _buildEmptyState()
               : ListView.builder(
@@ -113,7 +92,6 @@ class _ChatListState extends State<ChatList> {
                     return _buildChatCard(chat);
                   },
                 ),
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
     );
   }
 
@@ -127,15 +105,13 @@ class _ChatListState extends State<ChatList> {
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
-<<<<<<< HEAD
           BoxShadow(
             color: Colors.black.withOpacity(0.05),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
-=======
+
           BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, 4))
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
         ],
       ),
       child: ListTile(
@@ -144,25 +120,10 @@ class _ChatListState extends State<ChatList> {
           radius: 25,
           backgroundColor: const Color(0xFFD4C4EE),
           backgroundImage: photo != null ? NetworkImage(photo) : null,
-<<<<<<< HEAD
-          child: photo == null
-              ? const Icon(Icons.person, color: Color(0xFF7B5EA7))
-              : null,
-        ),
-        title: Text(
-          name,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-        ),
-        subtitle: const Text(
-          "Chat with your specialist",
-          style: TextStyle(fontSize: 12, color: Colors.grey),
-        ),
-=======
           child: photo == null ? const Icon(Icons.person, color: Color(0xFF7B5EA7)) : null,
         ),
         title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         subtitle: const Text("Chat with your specialist", style: TextStyle(fontSize: 12, color: Colors.grey)),
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
         trailing: const Icon(Icons.chevron_right, color: Color(0xFF7B5EA7)),
         onTap: () {
           Navigator.push(
@@ -185,7 +146,6 @@ class _ChatListState extends State<ChatList> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-<<<<<<< HEAD
           Icon(
             Icons.chat_bubble_outline_rounded,
             size: 80,
@@ -201,13 +161,6 @@ class _ChatListState extends State<ChatList> {
             "Book an appointment to start chatting",
             style: TextStyle(color: Colors.grey, fontSize: 12),
           ),
-=======
-          Icon(Icons.chat_bubble_outline_rounded, size: 80, color: Colors.grey[300]),
-          const SizedBox(height: 16),
-          const Text("No active chats yet", style: TextStyle(color: Colors.grey, fontSize: 16)),
-          const SizedBox(height: 8),
-          const Text("Book an appointment to start chatting", style: TextStyle(color: Colors.grey, fontSize: 12)),
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
         ],
       ),
     );

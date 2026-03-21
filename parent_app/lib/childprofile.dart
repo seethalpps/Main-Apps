@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:fl_chart/fl_chart.dart';
+import 'package:url_launcher/url_launcher.dart'; // Add this for opening docs
 import 'package:parent_app/editchild.dart';
 import 'package:parent_app/myprofile.dart';
 
@@ -28,6 +29,7 @@ class _ChildprofileState extends State<Childprofile>
   static const Color inkMuted = Color(0xFF7B6A9A);
   static const Color rule = Color(0xFFE6DDF5);
   static const Color danger = Color(0xFF9B3A5A);
+  static const Color success = Color(0xFF4CAF50);
   // ────────────────────────────────────────────────────────────────────────────
 
   List<BarChartGroupData> barGroups = [];
@@ -159,6 +161,25 @@ class _ChildprofileState extends State<Childprofile>
       index++;
     });
     setState(() => barGroups = tempGroups);
+  }
+
+  Future<void> _openDocument(String? url) async {
+    if (url == null || url.trim().isEmpty) {
+      _showSnackBar("No document available", isError: true);
+      return;
+    }
+
+    // Ensure the URL is clean
+    final Uri uri = Uri.parse(url.trim());
+
+    try {
+      // Switch to platformDefault to let the OS decide how to open it.
+      // This is the most reliable way to avoid Manifest query requirements.
+      await launchUrl(uri, mode: LaunchMode.platformDefault);
+    } catch (e) {
+      debugPrint("Launch Error: $e");
+      _showSnackBar("Could not open document", isError: true);
+    }
   }
 
   Future<void> _deleteActivity(int logId) async {
@@ -331,8 +352,8 @@ class _ChildprofileState extends State<Childprofile>
             children: [
               Container(
                 padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFDE8EE),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFFDE8EE),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
@@ -601,7 +622,6 @@ class _ChildprofileState extends State<Childprofile>
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                // Gradient avatar
                 Container(
                   width: 88,
                   height: 88,
@@ -668,8 +688,6 @@ class _ChildprofileState extends State<Childprofile>
     );
   }
 
-  // ─── SECTION RULE ────────────────────────────────────────────────────────────
-
   Widget _buildSectionRule(String label) {
     return Row(
       children: [
@@ -687,8 +705,6 @@ class _ChildprofileState extends State<Childprofile>
       ],
     );
   }
-
-  // ─── ACTIVITY GRAPH ──────────────────────────────────────────────────────────
 
   Widget _buildActivityGraph() {
     double maxRaw = rawStats.isNotEmpty
@@ -724,7 +740,6 @@ class _ChildprofileState extends State<Childprofile>
             padding: const EdgeInsets.only(left: 10),
             child: Row(
               children: [
-                // Week navigator
                 GestureDetector(
                   onTap: () {
                     setState(() => _weekOffset--);
@@ -776,7 +791,6 @@ class _ChildprofileState extends State<Childprofile>
                   ),
                 ),
                 const Spacer(),
-                // Unit toggle
                 Container(
                   height: 30,
                   padding: const EdgeInsets.all(3),
@@ -834,7 +848,11 @@ class _ChildprofileState extends State<Childprofile>
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.bar_chart_rounded, size: 36, color: soft),
+                        const Icon(
+                          Icons.bar_chart_rounded,
+                          size: 36,
+                          color: soft,
+                        ),
                         const SizedBox(height: 8),
                         const Text(
                           "No activities this week",
@@ -853,7 +871,7 @@ class _ChildprofileState extends State<Childprofile>
                       barGroups: barGroups,
                       borderData: FlBorderData(
                         show: true,
-                        border: Border(
+                        border: const Border(
                           left: BorderSide(color: rule),
                           bottom: BorderSide(color: rule),
                         ),
@@ -863,7 +881,7 @@ class _ChildprofileState extends State<Childprofile>
                         drawVerticalLine: false,
                         horizontalInterval: interval,
                         getDrawingHorizontalLine: (val) =>
-                            FlLine(color: background, strokeWidth: 1),
+                            const FlLine(color: background, strokeWidth: 1),
                       ),
                       titlesData: FlTitlesData(
                         leftTitles: AxisTitles(
@@ -941,9 +959,21 @@ class _ChildprofileState extends State<Childprofile>
     );
   }
 
-  // ─── DETAILS CARD ────────────────────────────────────────────────────────────
+  // ─── DETAILS CARD WITH DOCUMENTS ──────────────────────────────────────────────
 
   Widget _buildDetailsCard() {
+    final dynamic rawDocs = widget.childData['child_docs'];
+    List<String> docList = [];
+
+    // Parse documents: handles strings, comma-separated strings, or Lists
+    if (rawDocs != null) {
+      if (rawDocs is String && rawDocs.trim().isNotEmpty) {
+        docList = rawDocs.split(',').map((e) => e.trim()).toList();
+      } else if (rawDocs is List) {
+        docList = rawDocs.map((e) => e.toString()).toList();
+      }
+    }
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -983,6 +1013,38 @@ class _ChildprofileState extends State<Childprofile>
             "Health Notes",
             widget.childData['child_notes'] ?? "No notes.",
           ),
+
+          // Multiple Documents Section
+          if (docList.isNotEmpty) ...[
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 14),
+              child: Divider(color: rule, height: 1),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 12, left: 4),
+                child: Text(
+                  "ATTACHMENTS (${docList.length})",
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: inkMuted,
+                    letterSpacing: 1.2,
+                  ),
+                ),
+              ),
+            ),
+            // Loop through all documents
+            ...docList.asMap().entries.map((entry) {
+              int idx = entry.key + 1;
+              String url = entry.value;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8.0),
+                child: _buildDocumentTile(url, "Document $idx"),
+              );
+            }),
+          ],
         ],
       ),
     );
@@ -1025,6 +1087,57 @@ class _ChildprofileState extends State<Childprofile>
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildDocumentTile(String url, String fileName) {
+    return GestureDetector(
+      onTap: () => _openDocument(url),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: background.withOpacity(0.5),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: rule.withOpacity(0.5)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE8F5E9),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(
+                Icons.description_rounded,
+                color: success,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    fileName,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: inkDark,
+                    ),
+                  ),
+                  const Text(
+                    "Tap to view file",
+                    style: TextStyle(fontSize: 11, color: inkMuted),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.open_in_new_rounded, color: primary, size: 18),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1135,7 +1248,11 @@ class _ChildprofileState extends State<Childprofile>
                     value: 'edit',
                     child: Row(
                       children: [
-                        Icon(Icons.edit_outlined, size: 16, color: primary),
+                        const Icon(
+                          Icons.edit_outlined,
+                          size: 16,
+                          color: primary,
+                        ),
                         const SizedBox(width: 10),
                         const Text(
                           "Edit",
@@ -1181,7 +1298,6 @@ class _ChildprofileState extends State<Childprofile>
   Widget _buildActionButtons() {
     return Column(
       children: [
-        // Edit button
         GestureDetector(
           onTap: () => Navigator.push(
             context,
@@ -1225,7 +1341,6 @@ class _ChildprofileState extends State<Childprofile>
           ),
         ),
         const SizedBox(height: 14),
-        // Delete button
         GestureDetector(
           onTap: _deleteChild,
           child: Container(
@@ -1236,15 +1351,11 @@ class _ChildprofileState extends State<Childprofile>
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: danger.withOpacity(0.25), width: 1),
             ),
-            child: Row(
+            child: const Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(
-                  Icons.delete_outline_rounded,
-                  color: danger,
-                  size: 18,
-                ),
-                const SizedBox(width: 10),
+                Icon(Icons.delete_outline_rounded, color: danger, size: 18),
+                SizedBox(width: 10),
                 Text(
                   "Delete Profile",
                   style: TextStyle(

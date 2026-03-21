@@ -1,6 +1,8 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:file_picker/file_picker.dart';
 
 class AddChild extends StatefulWidget {
   const AddChild({super.key});
@@ -18,6 +20,7 @@ class _AddChildState extends State<AddChild>
   final TextEditingController _notesController = TextEditingController();
 
   String? _selectedGender;
+  PlatformFile? _pickedFile; // Holds the selected document
   bool _isLoading = false;
 
   // ── Soft Lavender Palette ────────────────────────────────────────────────────
@@ -60,6 +63,19 @@ class _AddChildState extends State<AddChild>
     super.dispose();
   }
 
+  Future<void> _pickDocument() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf', 'jpg', 'png', 'doc', 'docx'],
+    );
+
+    if (result != null) {
+      setState(() {
+        _pickedFile = result.files.first;
+      });
+    }
+  }
+
   Future<void> _selectDate(BuildContext context) async {
     final DateTime? picked = await showDatePicker(
       context: context,
@@ -97,17 +113,36 @@ class _AddChildState extends State<AddChild>
       );
       return;
     }
+
     setState(() => _isLoading = true);
+
     try {
       final user = supabase.auth.currentUser;
       if (user == null) throw Exception("User not logged in");
+
+      String? documentUrl;
+
+      // 1. Upload Document if exists
+      if (_pickedFile != null && _pickedFile!.path != null) {
+        final file = File(_pickedFile!.path!);
+        final fileName =
+            '${DateTime.now().millisecondsSinceEpoch}_${_pickedFile!.name}';
+        final path = 'child_docs/${user.id}/$fileName';
+
+        await supabase.storage.from('child_docs').upload(path, file);
+        documentUrl = supabase.storage.from('child_docs').getPublicUrl(path);
+      }
+
+      // 2. Insert Record
       await supabase.from('tbl_child').insert({
         'parent_id': user.id,
         'child_name': _nameController.text.trim(),
         'child_gender': _selectedGender,
         'child_dob': _dobController.text,
         'child_notes': _notesController.text.trim(),
+        'child_docs': documentUrl, // Ensure this column exists in your DB
       });
+
       if (mounted) {
         _showToast("Profile created for ${_nameController.text}!");
         Navigator.pop(context, true);
@@ -146,24 +181,7 @@ class _AddChildState extends State<AddChild>
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: true,
-        leading: Padding(
-          padding: const EdgeInsets.all(10),
-          child: GestureDetector(
-            onTap: () => Navigator.pop(context),
-            child: Container(
-              decoration: BoxDecoration(
-                color: surface,
-                shape: BoxShape.circle,
-                border: Border.all(color: rule),
-              ),
-              child: const Icon(
-                Icons.arrow_back_ios_new_rounded,
-                color: primary,
-                size: 15,
-              ),
-            ),
-          ),
-        ),
+        leading: _buildBackButton(),
         title: Text(
           "New Profile",
           style: GoogleFonts.playfairDisplay(
@@ -199,10 +217,31 @@ class _AddChildState extends State<AddChild>
     );
   }
 
+  Widget _buildBackButton() {
+    return Padding(
+      padding: const EdgeInsets.all(10),
+      child: GestureDetector(
+        onTap: () => Navigator.pop(context),
+        child: Container(
+          decoration: BoxDecoration(
+            color: surface,
+            shape: BoxShape.circle,
+            border: Border.all(color: rule),
+          ),
+          child: const Icon(
+            Icons.arrow_back_ios_new_rounded,
+            color: primary,
+            size: 15,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildHeroBanner() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 22),
+      padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
         color: surface,
         borderRadius: BorderRadius.circular(24),
@@ -221,15 +260,13 @@ class _AddChildState extends State<AddChild>
             width: 64,
             height: 64,
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [medium, primary],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
+              gradient: const LinearGradient(colors: [medium, primary]),
               borderRadius: BorderRadius.circular(18),
             ),
-            child: const Center(
-              child: Icon(Icons.child_care_rounded, color: surface, size: 32),
+            child: const Icon(
+              Icons.child_care_rounded,
+              color: surface,
+              size: 32,
             ),
           ),
           const SizedBox(width: 18),
@@ -245,7 +282,6 @@ class _AddChildState extends State<AddChild>
                     color: inkDark,
                   ),
                 ),
-                const SizedBox(height: 4),
                 const Text(
                   "Add your child's details to personalize their therapy journey.",
                   style: TextStyle(
@@ -305,11 +341,9 @@ class _AddChildState extends State<AddChild>
             icon: Icons.person_outline_rounded,
           ),
           const SizedBox(height: 20),
-
           _fieldLabel("Gender"),
           _buildGenderSelector(),
           const SizedBox(height: 20),
-
           _fieldLabel("Date of Birth"),
           GestureDetector(
             onTap: () => _selectDate(context),
@@ -322,15 +356,73 @@ class _AddChildState extends State<AddChild>
             ),
           ),
           const SizedBox(height: 20),
-
+          _fieldLabel("Medical Documents"),
+          _buildDocumentPicker(), // The new document upload UI
+          const SizedBox(height: 20),
           _fieldLabel("Health Notes"),
           _buildTextField(
             controller: _notesController,
-            hint: "Any allergies, special needs, or observations...",
+            hint: "Any allergies or special needs...",
             icon: Icons.notes_rounded,
             maxLines: 3,
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildDocumentPicker() {
+    return GestureDetector(
+      onTap: _pickDocument,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: _pickedFile != null ? primary : rule,
+            width: 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              _pickedFile != null
+                  ? Icons.insert_drive_file_rounded
+                  : Icons.cloud_upload_outlined,
+              color: primary,
+              size: 20,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                _pickedFile != null
+                    ? _pickedFile!.name
+                    : "Upload medical report (PDF/Image)",
+                style: TextStyle(
+                  fontSize: 13.5,
+                  color: _pickedFile != null
+                      ? inkDark
+                      : inkMuted.withOpacity(0.6),
+                  fontWeight: _pickedFile != null
+                      ? FontWeight.w600
+                      : FontWeight.w400,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (_pickedFile != null)
+              GestureDetector(
+                onTap: () => setState(() => _pickedFile = null),
+                child: const Icon(
+                  Icons.cancel_rounded,
+                  color: Color(0xFF9B3A5A),
+                  size: 20,
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -366,25 +458,18 @@ class _AddChildState extends State<AddChild>
       ),
       decoration: InputDecoration(
         hintText: hint,
-        hintStyle: TextStyle(
-          color: inkMuted.withOpacity(0.5),
-          fontSize: 13.5,
-          fontWeight: FontWeight.w400,
-        ),
+        hintStyle: TextStyle(color: inkMuted.withOpacity(0.5), fontSize: 13.5),
         prefixIcon: Padding(
-          padding: const EdgeInsets.only(left: 14, right: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Icon(icon, color: medium, size: 18),
         ),
-        prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+        prefixIconConstraints: const BoxConstraints(minWidth: 0),
         filled: true,
         fillColor: background,
-        contentPadding: const EdgeInsets.symmetric(
-          vertical: 16,
-          horizontal: 16,
-        ),
+        contentPadding: const EdgeInsets.all(16),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: rule, width: 1),
+          borderSide: const BorderSide(color: rule),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
@@ -409,10 +494,7 @@ class _AddChildState extends State<AddChild>
               decoration: BoxDecoration(
                 color: isSelected ? primary : background,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: isSelected ? primary : rule,
-                  width: isSelected ? 1.5 : 1,
-                ),
+                border: Border.all(color: isSelected ? primary : rule),
               ),
               child: Center(
                 child: Text(
@@ -443,8 +525,6 @@ class _AddChildState extends State<AddChild>
             colors: _isLoading
                 ? [primary.withOpacity(0.5), medium.withOpacity(0.5)]
                 : [deep, primary],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
           ),
           borderRadius: BorderRadius.circular(18),
           boxShadow: [
@@ -480,7 +560,6 @@ class _AddChildState extends State<AddChild>
                         fontSize: 17,
                         fontWeight: FontWeight.bold,
                         color: Colors.white,
-                        letterSpacing: 0.2,
                       ),
                     ),
                   ],

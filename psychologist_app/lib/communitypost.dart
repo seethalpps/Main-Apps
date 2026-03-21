@@ -4,6 +4,19 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+// ── Theme palette ──────────────────────────────────────────────────────────────
+class _T {
+  static const deep = Color(0xFF2D1B5E);
+  static const primary = Color(0xFF7B5EA7);
+  static const medium = Color(0xFFA688D4);
+  static const soft = Color(0xFFD4C4EE);
+  static const background = Color(0xFFF0EBF9);
+  static const surface = Color(0xFFFFFFFF);
+  static const inkDark = Color(0xFF2D1B5E);
+  static const inkMuted = Color(0xFF7B6A9A);
+  static const rule = Color(0xFFE6DDF5);
+}
+
 class Communitypost extends StatefulWidget {
   const Communitypost({super.key});
 
@@ -17,10 +30,10 @@ class _CommunitypostState extends State<Communitypost>
 
   bool isShowingMyPosts = false;
   String searchQuery = "";
-  final ImagePicker _picker = ImagePicker();
 
+  final ImagePicker _picker = ImagePicker();
   final TextEditingController _titleController = TextEditingController();
-  final TextEditingController _descriptionController = TextEditingController();
+  final TextEditingController _descController = TextEditingController();
   final TextEditingController _searchController = TextEditingController();
 
   int _selectedCommentStatus = 2;
@@ -29,18 +42,6 @@ class _CommunitypostState extends State<Communitypost>
 
   Map<int, bool> userLikes = {};
   Map<int, int> likeCounts = {};
-
-  // ── Soft Lavender Palette ────────────────────────────────────────────────────
-  static const Color deep = Color(0xFF2D1B5E);
-  static const Color primary = Color(0xFF7B5EA7);
-  static const Color medium = Color(0xFFA688D4);
-  static const Color soft = Color(0xFFD4C4EE);
-  static const Color background = Color(0xFFF0EBF9);
-  static const Color surface = Color(0xFFFFFFFF);
-  static const Color inkDark = Color(0xFF2D1B5E);
-  static const Color inkMuted = Color(0xFF7B6A9A);
-  static const Color rule = Color(0xFFE6DDF5);
-  // ────────────────────────────────────────────────────────────────────────────
 
   late AnimationController _animController;
   late Animation<double> _fadeAnim;
@@ -61,10 +62,12 @@ class _CommunitypostState extends State<Communitypost>
   void dispose() {
     _animController.dispose();
     _titleController.dispose();
-    _descriptionController.dispose();
+    _descController.dispose();
     _searchController.dispose();
     super.dispose();
   }
+
+  // ── Like logic ─────────────────────────────────────────────────────────────
 
   Future<void> _loadInitialLikeData() async {
     final userId = supabase.auth.currentUser?.id;
@@ -75,14 +78,11 @@ class _CommunitypostState extends State<Communitypost>
           .select('post_id')
           .eq('psychologist_id', userId);
       final allLikes = await supabase.from('tbl_like').select('post_id');
-
       Map<int, bool> tempUserLikes = {};
       Map<int, int> tempLikeCounts = {};
-      for (var row in myLikes) {
-        tempUserLikes[row['post_id']] = true;
-      }
-      for (var row in allLikes) {
-        int pid = row['post_id'];
+      for (var r in myLikes) tempUserLikes[r['post_id']] = true;
+      for (var r in allLikes) {
+        int pid = r['post_id'];
         tempLikeCounts[pid] = (tempLikeCounts[pid] ?? 0) + 1;
       }
       setState(() {
@@ -125,6 +125,45 @@ class _CommunitypostState extends State<Communitypost>
     }
   }
 
+  // ── Fetch posts with joined names ──────────────────────────────────────────
+
+  Future<List<Map<String, dynamic>>> _fetchPostsWithNames() async {
+    final posts = await supabase
+        .from('tbl_post')
+        .select()
+        .order('post_id', ascending: false);
+
+    final enriched = await Future.wait(
+      posts.map((post) async {
+        final p = Map<String, dynamic>.from(post);
+
+        if (p['psychologist_id'] != null) {
+          final psych = await supabase
+              .from('tbl_psychologist')
+              .select('psychologist_name')
+              .eq('psychologist_id', p['psychologist_id'])
+              .maybeSingle();
+          p['_author_name'] = psych?['psychologist_name'] ?? 'Psychologist';
+        } else if (p['parent_id'] != null) {
+          final parent = await supabase
+              .from('tbl_parent')
+              .select('parent_name')
+              .eq('parent_id', p['parent_id'])
+              .maybeSingle();
+          p['_author_name'] = parent?['parent_name'] ?? 'Parent User';
+        } else {
+          p['_author_name'] = 'Unknown';
+        }
+
+        return p;
+      }),
+    );
+
+    return enriched;
+  }
+
+  // ── Post submission ────────────────────────────────────────────────────────
+
   Future<void> _submitPost(StateSetter setModalState) async {
     if (_titleController.text.trim().isEmpty) {
       _showSnackBar("Please enter a title", isError: true);
@@ -132,7 +171,6 @@ class _CommunitypostState extends State<Communitypost>
     }
     setState(() => _isUploading = true);
     setModalState(() => _isUploading = true);
-
     String? fileUrl;
     try {
       if (_tempPickedFile != null) {
@@ -144,16 +182,14 @@ class _CommunitypostState extends State<Communitypost>
             .upload(path, File(_tempPickedFile!.path));
         fileUrl = supabase.storage.from('post_files').getPublicUrl(path);
       }
-
       await supabase.from('tbl_post').insert({
         'post_title': _titleController.text.trim(),
-        'post_details': _descriptionController.text.trim(),
+        'post_details': _descController.text.trim(),
         'post_file': fileUrl,
         'comment_status': _selectedCommentStatus,
         'psychologist_id': supabase.auth.currentUser?.id,
-        'parent_id': null, // Explicitly null for psychologist post
+        'parent_id': null,
       });
-
       if (mounted) {
         Navigator.pop(context);
         _showSnackBar("Post shared successfully!");
@@ -172,26 +208,43 @@ class _CommunitypostState extends State<Communitypost>
   void _showSnackBar(String msg, {bool isError = false}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(
-          msg,
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.w600,
-          ),
+        content: Row(
+          children: [
+            Icon(
+              isError
+                  ? Icons.error_outline_rounded
+                  : Icons.check_circle_outline_rounded,
+              color: Colors.white,
+              size: 16,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                msg,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          ],
         ),
-        backgroundColor: isError ? const Color(0xFF9B3A5A) : primary,
+        backgroundColor: isError ? const Color(0xFFEF5350) : _T.primary,
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         margin: const EdgeInsets.all(16),
       ),
     );
   }
 
+  // ── Add Post Sheet ─────────────────────────────────────────────────────────
+
   void _showAddPostSheet() {
     _tempPickedFile = null;
     _selectedCommentStatus = 2;
     _titleController.clear();
-    _descriptionController.clear();
+    _descController.clear();
 
     showModalBottomSheet(
       context: context,
@@ -200,13 +253,13 @@ class _CommunitypostState extends State<Communitypost>
       builder: (context) => StatefulBuilder(
         builder: (ctx, setModalState) => Container(
           decoration: const BoxDecoration(
-            color: surface,
+            color: _T.surface,
             borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
           ),
           padding: EdgeInsets.only(
             bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-            left: 22,
-            right: 22,
+            left: 20,
+            right: 20,
             top: 8,
           ),
           child: SingleChildScrollView(
@@ -214,28 +267,35 @@ class _CommunitypostState extends State<Communitypost>
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // Handle
                 Center(
                   child: Container(
                     width: 40,
                     height: 4,
                     margin: const EdgeInsets.only(bottom: 20),
                     decoration: BoxDecoration(
-                      color: rule,
+                      color: _T.rule,
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
                 ),
+                // Header
                 Row(
                   children: [
                     Container(
-                      padding: const EdgeInsets.all(9),
+                      width: 40,
+                      height: 40,
                       decoration: BoxDecoration(
-                        color: soft,
+                        gradient: const LinearGradient(
+                          colors: [_T.primary, _T.medium],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: const Icon(
-                        Icons.edit_outlined,
-                        color: primary,
+                        Icons.edit_rounded,
+                        color: Colors.white,
                         size: 18,
                       ),
                     ),
@@ -245,27 +305,33 @@ class _CommunitypostState extends State<Communitypost>
                       style: GoogleFonts.playfairDisplay(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
-                        color: inkDark,
+                        color: _T.inkDark,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 22),
+
+                // Title field
                 _sheetFieldLabel("Title"),
                 _sheetTextField(
                   controller: _titleController,
                   hint: "What's on your mind?",
                   icon: Icons.title_rounded,
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
+
+                // Description field
                 _sheetFieldLabel("Description"),
                 _sheetTextField(
-                  controller: _descriptionController,
+                  controller: _descController,
                   hint: "Share more details...",
                   icon: Icons.notes_rounded,
                   maxLines: 3,
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 18),
+
+                // Comment options
                 _sheetFieldLabel("Who can comment?"),
                 Row(
                   children: [
@@ -286,7 +352,9 @@ class _CommunitypostState extends State<Communitypost>
                     ),
                   ],
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 18),
+
+                // Image picker
                 GestureDetector(
                   onTap: () async {
                     final img = await _picker.pickImage(
@@ -294,48 +362,82 @@ class _CommunitypostState extends State<Communitypost>
                     );
                     if (img != null) setModalState(() => _tempPickedFile = img);
                   },
-                  child: Container(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 16,
-                      vertical: 13,
+                      vertical: 14,
                     ),
                     decoration: BoxDecoration(
-                      color: background,
+                      color: _T.background,
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                        color: _tempPickedFile != null ? primary : rule,
+                        color: _tempPickedFile != null ? _T.primary : _T.rule,
+                        width: _tempPickedFile != null ? 1.5 : 1,
                       ),
                     ),
                     child: Row(
                       children: [
-                        Icon(
-                          _tempPickedFile != null
-                              ? Icons.check_circle_outline_rounded
-                              : Icons.image_outlined,
-                          color: _tempPickedFile != null ? primary : medium,
-                          size: 18,
+                        Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: _tempPickedFile != null
+                                ? _T.primary.withOpacity(0.12)
+                                : _T.soft.withOpacity(0.4),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(
+                            _tempPickedFile != null
+                                ? Icons.check_circle_outline_rounded
+                                : Icons.image_outlined,
+                            color: _tempPickedFile != null
+                                ? _T.primary
+                                : _T.medium,
+                            size: 17,
+                          ),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Text(
                             _tempPickedFile != null
                                 ? _tempPickedFile!.name
                                 : "Attach image (optional)",
                             style: TextStyle(
-                              fontSize: 13.5,
+                              fontSize: 13,
                               color: _tempPickedFile != null
-                                  ? inkDark
-                                  : inkMuted,
+                                  ? _T.inkDark
+                                  : _T.inkMuted,
                               fontWeight: FontWeight.w500,
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        if (_tempPickedFile != null)
+                          GestureDetector(
+                            onTap: () =>
+                                setModalState(() => _tempPickedFile = null),
+                            child: Container(
+                              width: 22,
+                              height: 22,
+                              decoration: BoxDecoration(
+                                color: _T.soft,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                Icons.close_rounded,
+                                size: 12,
+                                color: _T.inkMuted,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 22),
+
+                // Submit button
                 GestureDetector(
                   onTap: _isUploading ? null : () => _submitPost(setModalState),
                   child: AnimatedContainer(
@@ -346,25 +448,52 @@ class _CommunitypostState extends State<Communitypost>
                       gradient: LinearGradient(
                         colors: _isUploading
                             ? [
-                                primary.withOpacity(0.5),
-                                medium.withOpacity(0.5),
+                                _T.primary.withOpacity(0.4),
+                                _T.medium.withOpacity(0.4),
                               ]
-                            : [deep, primary],
+                            : [_T.deep, _T.primary],
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
                       ),
                       borderRadius: BorderRadius.circular(16),
+                      boxShadow: _isUploading
+                          ? []
+                          : [
+                              BoxShadow(
+                                color: _T.primary.withOpacity(0.35),
+                                blurRadius: 12,
+                                offset: const Offset(0, 5),
+                              ),
+                            ],
                     ),
                     child: Center(
                       child: _isUploading
-                          ? const CircularProgressIndicator(
-                              color: Colors.white,
-                              strokeWidth: 2,
-                            )
-                          : Text(
-                              "Share Post",
-                              style: GoogleFonts.playfairDisplay(
+                          ? const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(
                                 color: Colors.white,
-                                fontWeight: FontWeight.bold,
+                                strokeWidth: 2,
                               ),
+                            )
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.send_rounded,
+                                  color: Colors.white,
+                                  size: 16,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  "Share Post",
+                                  style: GoogleFonts.playfairDisplay(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                              ],
                             ),
                     ),
                   ),
@@ -377,7 +506,6 @@ class _CommunitypostState extends State<Communitypost>
     );
   }
 
-  // ... (Comment Option, Sheet Field Label, Sheet Text Field widgets remain same as your original) ...
   Widget _commentOption(
     BuildContext ctx,
     StateSetter setModalState,
@@ -393,20 +521,42 @@ class _CommunitypostState extends State<Communitypost>
           duration: const Duration(milliseconds: 180),
           padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: BoxDecoration(
-            color: isSelected ? primary : background,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: isSelected ? primary : rule),
+            gradient: isSelected
+                ? const LinearGradient(
+                    colors: [_T.primary, _T.medium],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  )
+                : null,
+            color: isSelected ? null : _T.background,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isSelected ? Colors.transparent : _T.rule,
+            ),
+            boxShadow: isSelected
+                ? [
+                    BoxShadow(
+                      color: _T.primary.withOpacity(0.3),
+                      blurRadius: 8,
+                      offset: const Offset(0, 3),
+                    ),
+                  ]
+                : [],
           ),
           child: Column(
             children: [
-              Icon(icon, size: 18, color: isSelected ? Colors.white : inkMuted),
+              Icon(
+                icon,
+                size: 18,
+                color: isSelected ? Colors.white : _T.inkMuted,
+              ),
               const SizedBox(height: 4),
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 11,
                   fontWeight: FontWeight.w700,
-                  color: isSelected ? Colors.white : inkMuted,
+                  color: isSelected ? Colors.white : _T.inkMuted,
                 ),
               ),
             ],
@@ -420,10 +570,11 @@ class _CommunitypostState extends State<Communitypost>
     padding: const EdgeInsets.only(left: 2, bottom: 8),
     child: Text(
       label,
-      style: const TextStyle(
-        fontSize: 12,
+      style: TextStyle(
+        fontSize: 11,
         fontWeight: FontWeight.w800,
-        color: inkMuted,
+        color: _T.inkMuted,
+        letterSpacing: 0.3,
       ),
     ),
   );
@@ -437,22 +588,34 @@ class _CommunitypostState extends State<Communitypost>
     return TextFormField(
       controller: controller,
       maxLines: maxLines,
+      style: TextStyle(
+        color: _T.inkDark,
+        fontSize: 14,
+        fontWeight: FontWeight.w500,
+      ),
       decoration: InputDecoration(
         hintText: hint,
-        prefixIcon: Icon(icon, color: medium, size: 18),
+        hintStyle: TextStyle(color: _T.inkMuted.withOpacity(0.6), fontSize: 13),
+        prefixIcon: Icon(icon, color: _T.medium, size: 18),
         filled: true,
-        fillColor: background,
+        fillColor: _T.background,
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: rule),
+          borderSide: const BorderSide(color: _T.rule),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: primary),
+          borderSide: const BorderSide(color: _T.primary, width: 1.5),
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 13,
         ),
       ),
     );
   }
+
+  // ── Main Build ─────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
@@ -463,60 +626,60 @@ class _CommunitypostState extends State<Communitypost>
         .order('post_id', ascending: false);
 
     return Scaffold(
-      backgroundColor: background,
-      appBar: AppBar(
-        backgroundColor: background,
-        centerTitle: true,
-        title: Text(
-          "Community",
-          style: GoogleFonts.playfairDisplay(
-            fontWeight: FontWeight.bold,
-            color: inkDark,
-          ),
-        ),
-        actions: [
-          IconButton(
-            onPressed: _showAddPostSheet,
-            icon: const Icon(Icons.add_circle, color: primary, size: 28),
-          ),
-        ],
-      ),
+      backgroundColor: _T.background,
+      appBar: _buildAppBar(),
       body: FadeTransition(
         opacity: _fadeAnim,
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
               child: _buildSearchBar(),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 22),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               child: _buildTabSwitcher(),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             Expanded(
               child: StreamBuilder<List<Map<String, dynamic>>>(
                 stream: postStream,
                 builder: (context, snapshot) {
-                  if (snapshot.connectionState == ConnectionState.waiting)
-                    return const Center(child: CircularProgressIndicator());
-                  final posts = snapshot.data ?? [];
-                  final filtered = posts.where((p) {
-                    final matchesTab = isShowingMyPosts
-                        ? p['psychologist_id'] == userId
-                        : true;
-                    return matchesTab &&
-                        (p['post_title'] as String).toLowerCase().contains(
-                          searchQuery.toLowerCase(),
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return Center(
+                      child: CircularProgressIndicator(color: _T.primary),
+                    );
+                  }
+                  // Re-fetch with joined names on every stream update
+                  return FutureBuilder<List<Map<String, dynamic>>>(
+                    future: _fetchPostsWithNames(),
+                    builder: (context, futureSnap) {
+                      if (!futureSnap.hasData) {
+                        return Center(
+                          child: CircularProgressIndicator(color: _T.primary),
                         );
-                  }).toList();
+                      }
+                      final posts = futureSnap.data!;
+                      final filtered = posts.where((p) {
+                        final matchesTab = isShowingMyPosts
+                            ? p['psychologist_id'] == userId
+                            : true;
+                        return matchesTab &&
+                            (p['post_title'] as String).toLowerCase().contains(
+                              searchQuery.toLowerCase(),
+                            );
+                      }).toList();
 
-                  return ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(22, 0, 22, 32),
-                    itemCount: filtered.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 14),
-                    itemBuilder: (context, index) =>
-                        _buildPostCard(filtered[index]),
+                      if (filtered.isEmpty) return _buildEmptyState();
+
+                      return ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 12),
+                        itemBuilder: (context, index) =>
+                            _buildPostCard(filtered[index]),
+                      );
+                    },
                   );
                 },
               ),
@@ -527,142 +690,405 @@ class _CommunitypostState extends State<Communitypost>
     );
   }
 
-  Widget _buildSearchBar() {
-    return TextField(
-      controller: _searchController,
-      onChanged: (v) => setState(() => searchQuery = v),
-      decoration: InputDecoration(
-        hintText: "Search posts...",
-        prefixIcon: const Icon(Icons.search, color: medium),
-        filled: true,
-        fillColor: surface,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: rule),
+  PreferredSizeWidget _buildAppBar() {
+    return AppBar(
+      backgroundColor: _T.background,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
+      centerTitle: true,
+      title: Text(
+        "Community",
+        style: GoogleFonts.playfairDisplay(
+          fontWeight: FontWeight.bold,
+          color: _T.inkDark,
+          fontSize: 20,
         ),
       ),
-    );
-  }
-
-  Widget _buildTabSwitcher() {
-    return Row(
-      children: [
-        _tabOption(
-          "My Posts",
-          isShowingMyPosts,
-          () => setState(() => isShowingMyPosts = true),
-        ),
-        const SizedBox(width: 8),
-        _tabOption(
-          "All Posts",
-          !isShowingMyPosts,
-          () => setState(() => isShowingMyPosts = false),
+      actions: [
+        GestureDetector(
+          onTap: _showAddPostSheet,
+          child: Container(
+            margin: const EdgeInsets.only(right: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [_T.primary, _T.medium],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: [
+                BoxShadow(
+                  color: _T.primary.withOpacity(0.3),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.add_rounded, color: Colors.white, size: 16),
+                SizedBox(width: 4),
+                Text(
+                  "Post",
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ],
     );
   }
 
-  Widget _tabOption(String label, bool isActive, VoidCallback onTap) {
+  Widget _buildSearchBar() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+      decoration: BoxDecoration(
+        color: _T.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _T.rule),
+        boxShadow: [
+          BoxShadow(
+            color: _T.soft.withOpacity(0.3),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.search_rounded, color: _T.inkMuted, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TextField(
+              controller: _searchController,
+              onChanged: (v) => setState(() => searchQuery = v),
+              style: TextStyle(
+                color: _T.inkDark,
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+              ),
+              decoration: InputDecoration(
+                hintText: "Search posts...",
+                hintStyle: TextStyle(
+                  color: _T.inkMuted.withOpacity(0.6),
+                  fontSize: 14,
+                ),
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              ),
+            ),
+          ),
+          if (searchQuery.isNotEmpty)
+            GestureDetector(
+              onTap: () {
+                _searchController.clear();
+                setState(() => searchQuery = "");
+              },
+              child: Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: _T.soft,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(Icons.close_rounded, size: 13, color: _T.inkMuted),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTabSwitcher() {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: _T.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _T.rule),
+      ),
+      child: Row(
+        children: [
+          _tabOption(
+            "My Posts",
+            isShowingMyPosts,
+            () => setState(() => isShowingMyPosts = true),
+            icon: Icons.person_rounded,
+          ),
+          const SizedBox(width: 4),
+          _tabOption(
+            "All Posts",
+            !isShowingMyPosts,
+            () => setState(() => isShowingMyPosts = false),
+            icon: Icons.public_rounded,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tabOption(
+    String label,
+    bool isActive,
+    VoidCallback onTap, {
+    required IconData icon,
+  }) {
     return Expanded(
       child: GestureDetector(
         onTap: onTap,
-        child: Container(
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
           padding: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
-            color: isActive ? primary : surface,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: rule),
+            gradient: isActive
+                ? const LinearGradient(
+                    colors: [_T.primary, _T.medium],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  )
+                : null,
+            color: isActive ? null : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+            boxShadow: isActive
+                ? [
+                    BoxShadow(
+                      color: _T.primary.withOpacity(0.25),
+                      blurRadius: 8,
+                      offset: const Offset(0, 3),
+                    ),
+                  ]
+                : [],
           ),
-          child: Center(
-            child: Text(
-              label,
-              style: TextStyle(
-                color: isActive ? Colors.white : inkMuted,
-                fontWeight: FontWeight.bold,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 14,
+                color: isActive ? Colors.white : _T.inkMuted,
               ),
-            ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  color: isActive ? Colors.white : _T.inkMuted,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  // ─── UPDATED POST CARD ───────────────────────────────────────────────────────────────
+  Widget _buildEmptyState() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(
+              color: _T.surface,
+              shape: BoxShape.circle,
+              border: Border.all(color: _T.rule),
+            ),
+            child: Icon(
+              isShowingMyPosts ? Icons.edit_off_outlined : Icons.forum_outlined,
+              size: 30,
+              color: _T.soft,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            isShowingMyPosts ? "No posts yet" : "Nothing to show",
+            style: TextStyle(
+              color: _T.inkDark,
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            isShowingMyPosts
+                ? "Share your first post with the community"
+                : "Try a different search",
+            style: TextStyle(color: _T.inkMuted, fontSize: 13),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── Post Card ──────────────────────────────────────────────────────────────
 
   Widget _buildPostCard(Map<String, dynamic> post) {
     final int pid = post['post_id'];
     final bool isLiked = userLikes[pid] ?? false;
     final int count = likeCounts[pid] ?? 0;
-
-    // Check if the author is a Psychologist
     final bool isPsychologistPost = post['psychologist_id'] != null;
     final bool isOwnPost =
         post['psychologist_id'] == supabase.auth.currentUser?.id;
-
-    // Colors: Purple for Psychologists, White for Parents
-    final Color cardBg = isPsychologistPost ? const Color(0xFFEADDFF) : surface;
-    final Color accentColor = isPsychologistPost ? deep : primary;
+    final String authorName =
+        post['_author_name'] ??
+        (isPsychologistPost ? 'Psychologist' : 'Parent User');
 
     return Container(
       decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isPsychologistPost ? medium.withOpacity(0.5) : rule,
-        ),
+        color: _T.surface,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: _T.rule),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: _T.soft.withOpacity(0.3),
             blurRadius: 10,
-            offset: const Offset(0, 4),
+            offset: const Offset(0, 3),
           ),
         ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // ── Author row ────────────────────────────────────────────────
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
             child: Row(
               children: [
-                CircleAvatar(
-                  backgroundColor: isPsychologistPost ? primary : medium,
-                  radius: 18,
-                  child: Icon(
-                    isPsychologistPost ? Icons.psychology : Icons.person,
-                    color: Colors.white,
-                    size: 18,
+                Container(
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(
+                      colors: isPsychologistPost
+                          ? [_T.primary, _T.deep]
+                          : [_T.medium, _T.soft],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                  ),
+                  child: CircleAvatar(
+                    radius: 18,
+                    backgroundColor: isPsychologistPost
+                        ? _T.primary.withOpacity(0.15)
+                        : _T.soft,
+                    child: Icon(
+                      isPsychologistPost
+                          ? Icons.psychology_rounded
+                          : Icons.person_rounded,
+                      color: isPsychologistPost ? _T.deep : _T.inkMuted,
+                      size: 17,
+                    ),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        isPsychologistPost ? "Dr. Psychologist" : "Parent User",
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: isPsychologistPost ? deep : inkDark,
-                        ),
+                      Row(
+                        children: [
+                          Text(
+                            authorName,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                              color: _T.inkDark,
+                              letterSpacing: -0.1,
+                            ),
+                          ),
+                          if (isPsychologistPost) ...[
+                            const SizedBox(width: 5),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _T.primary.withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                "Expert",
+                                style: TextStyle(
+                                  fontSize: 9,
+                                  color: _T.primary,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ],
+                          if (isOwnPost) ...[
+                            const SizedBox(width: 5),
+                            Icon(
+                              Icons.check_circle_rounded,
+                              color: _T.primary,
+                              size: 14,
+                            ),
+                          ],
+                        ],
                       ),
                       Text(
                         isPsychologistPost
                             ? "Verified Expert"
                             : "Community Member",
-                        style: const TextStyle(fontSize: 10, color: inkMuted),
+                        style: TextStyle(fontSize: 10, color: _T.inkMuted),
                       ),
                     ],
                   ),
                 ),
-                if (isOwnPost)
-                  const Icon(Icons.check_circle, color: primary, size: 16),
+                // Comment status badge
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _T.background,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: _T.rule),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        post['comment_status'] == 1
+                            ? Icons.psychology_outlined
+                            : Icons.public_rounded,
+                        size: 10,
+                        color: _T.inkMuted,
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        post['comment_status'] == 1 ? "Experts" : "All",
+                        style: TextStyle(
+                          fontSize: 9,
+                          color: _T.inkMuted,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
-          const Divider(height: 1),
+
+          Divider(color: _T.rule, height: 1),
+
+          // ── Post content ──────────────────────────────────────────────
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -670,43 +1096,49 @@ class _CommunitypostState extends State<Communitypost>
                   post['post_title'] ?? "",
                   style: TextStyle(
                     fontWeight: FontWeight.w800,
-                    fontSize: 16,
-                    color: accentColor,
+                    fontSize: 15,
+                    color: _T.inkDark,
+                    letterSpacing: -0.2,
                   ),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  post['post_details'] ?? "",
-                  style: const TextStyle(
-                    fontSize: 14,
-                    color: inkMuted,
-                    height: 1.4,
+                if ((post['post_details'] ?? "").isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    post['post_details'] ?? "",
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: _T.inkMuted,
+                      height: 1.5,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
-          if (post['post_file'] != null)
+
+          // ── Attached image ────────────────────────────────────────────
+          if (post['post_file'] != null) ...[
+            const SizedBox(height: 12),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
                 child: Image.network(
                   post['post_file'],
-                  height: 180,
+                  height: 190,
                   width: double.infinity,
                   fit: BoxFit.cover,
                 ),
               ),
             ),
+          ],
 
-          // ── Action Row: Reply and Like ──────────────────────────────────
+          // ── Action row ────────────────────────────────────────────────
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                // Reply Button
+                // Comment button
                 GestureDetector(
                   onTap: () => _showCommentsSheet(
                     pid,
@@ -718,48 +1150,73 @@ class _CommunitypostState extends State<Communitypost>
                       vertical: 8,
                     ),
                     decoration: BoxDecoration(
-                      color: background,
+                      color: _T.background,
                       borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: _T.rule),
                     ),
-                    child: const Row(
+                    child: Row(
                       children: [
                         Icon(
-                          Icons.chat_bubble_outline,
+                          Icons.chat_bubble_outline_rounded,
                           size: 14,
-                          color: primary,
+                          color: _T.primary,
                         ),
-                        SizedBox(width: 6),
+                        const SizedBox(width: 6),
                         Text(
                           "Comment",
                           style: TextStyle(
                             fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: primary,
+                            fontWeight: FontWeight.w700,
+                            color: _T.primary,
                           ),
                         ),
                       ],
                     ),
                   ),
                 ),
-                // Like Button
+                const Spacer(),
+                // Like button
                 GestureDetector(
                   onTap: () => _likePost(pid),
-                  child: Row(
-                    children: [
-                      Icon(
-                        isLiked ? Icons.favorite : Icons.favorite_border,
-                        color: isLiked ? Colors.red : inkMuted,
-                        size: 20,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isLiked ? const Color(0xFFFFEBEE) : _T.background,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: isLiked
+                            ? const Color(0xFFEF5350).withOpacity(0.3)
+                            : _T.rule,
                       ),
-                      const SizedBox(width: 6),
-                      Text(
-                        "$count",
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: isLiked ? Colors.red : inkMuted,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          isLiked
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                          color: isLiked
+                              ? const Color(0xFFEF5350)
+                              : _T.inkMuted,
+                          size: 16,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 6),
+                        Text(
+                          "$count",
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                            color: isLiked
+                                ? const Color(0xFFEF5350)
+                                : _T.inkMuted,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -782,13 +1239,15 @@ class _CommunitypostState extends State<Communitypost>
       ),
     );
   }
-<<<<<<< HEAD
 }
+
+// ── Comment Sheet ──────────────────────────────────────────────────────────────
 
 class _CommentSheet extends StatefulWidget {
   final int postId;
   final String? postOwnerId;
   final SupabaseClient supabase;
+
   const _CommentSheet({
     required this.postId,
     this.postOwnerId,
@@ -808,7 +1267,6 @@ class _CommentSheetState extends State<_CommentSheet> {
   Future<void> _submitComment() async {
     final content = _commentController.text.trim();
     if (content.isEmpty) return;
-
     setState(() => _isSending = true);
     try {
       final userId = widget.supabase.auth.currentUser?.id;
@@ -846,38 +1304,58 @@ class _CommentSheetState extends State<_CommentSheet> {
     final userId = widget.supabase.auth.currentUser?.id;
 
     return Container(
-      height: MediaQuery.of(context).size.height * 0.75,
+      height: MediaQuery.of(context).size.height * 0.78,
       decoration: const BoxDecoration(
-        color: Colors.white,
+        color: _T.surface,
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       child: Column(
         children: [
+          // Handle
           Container(
             width: 40,
             height: 4,
             margin: const EdgeInsets.symmetric(vertical: 12),
             decoration: BoxDecoration(
-              color: const Color(0xFFE6DDF5),
+              color: _T.rule,
               borderRadius: BorderRadius.circular(2),
             ),
           ),
+
+          // Header
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Row(
               children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: _T.background,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    Icons.chat_bubble_outline_rounded,
+                    color: _T.primary,
+                    size: 17,
+                  ),
+                ),
+                const SizedBox(width: 12),
                 Text(
                   "Comments",
                   style: GoogleFonts.playfairDisplay(
-                    fontSize: 20,
+                    fontSize: 19,
                     fontWeight: FontWeight.bold,
-                    color: const Color(0xFF2D1B5E),
+                    color: _T.inkDark,
                   ),
                 ),
               ],
             ),
           ),
-          const Divider(height: 24),
+          const SizedBox(height: 12),
+          Divider(color: _T.rule, height: 1),
+
+          // Comment list
           Expanded(
             child: StreamBuilder<List<Map<String, dynamic>>>(
               stream: widget.supabase
@@ -887,7 +1365,9 @@ class _CommentSheetState extends State<_CommentSheet> {
                   .order('comment_id', ascending: true),
               builder: (context, snapshot) {
                 if (!snapshot.hasData) {
-                  return const Center(child: CircularProgressIndicator());
+                  return Center(
+                    child: CircularProgressIndicator(color: _T.primary),
+                  );
                 }
                 final allComments = snapshot.data!;
                 final rootComments = allComments
@@ -896,15 +1376,26 @@ class _CommentSheetState extends State<_CommentSheet> {
 
                 if (rootComments.isEmpty) {
                   return Center(
-                    child: Text(
-                      "No comments yet",
-                      style: TextStyle(color: Colors.grey[400]),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.chat_bubble_outline_rounded,
+                          size: 36,
+                          color: _T.soft,
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          "No comments yet",
+                          style: TextStyle(color: _T.inkMuted, fontSize: 14),
+                        ),
+                      ],
                     ),
                   );
                 }
 
                 return ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                   itemCount: rootComments.length,
                   itemBuilder: (context, index) {
                     final comment = rootComments[index];
@@ -921,11 +1412,11 @@ class _CommentSheetState extends State<_CommentSheet> {
                         _buildCommentItem(comment, userId, isReply: false),
                         ...replies.map(
                           (r) => Padding(
-                            padding: const EdgeInsets.only(left: 32),
+                            padding: const EdgeInsets.only(left: 36),
                             child: _buildCommentItem(r, userId, isReply: true),
                           ),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 10),
                       ],
                     );
                   },
@@ -933,18 +1424,23 @@ class _CommentSheetState extends State<_CommentSheet> {
               },
             ),
           ),
+
+          // Reply indicator
           if (_replyingToId != null)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-              color: const Color(0xFFF0EBF9),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+              color: _T.background,
               child: Row(
                 children: [
+                  Icon(Icons.reply_rounded, size: 14, color: _T.primary),
+                  const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       "Replying to $_replyingToName",
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: Color(0xFF7B5EA7),
+                        color: _T.primary,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
@@ -953,60 +1449,95 @@ class _CommentSheetState extends State<_CommentSheet> {
                       _replyingToId = null;
                       _replyingToName = null;
                     }),
-                    child: const Icon(
-                      Icons.close,
-                      size: 16,
-                      color: Colors.grey,
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      decoration: BoxDecoration(
+                        color: _T.soft,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 12,
+                        color: _T.inkMuted,
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
+
+          // Input row
           SafeArea(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
               child: Row(
                 children: [
                   Expanded(
-                    child: TextField(
-                      controller: _commentController,
-                      decoration: InputDecoration(
-                        hintText: "Add a comment...",
-                        filled: true,
-                        fillColor: const Color(0xFFF0EBF9),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 10,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(20),
-                          borderSide: BorderSide.none,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      decoration: BoxDecoration(
+                        color: _T.background,
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(color: _T.rule),
+                      ),
+                      child: TextField(
+                        controller: _commentController,
+                        style: TextStyle(color: _T.inkDark, fontSize: 14),
+                        decoration: InputDecoration(
+                          hintText: "Add a comment...",
+                          hintStyle: TextStyle(
+                            color: _T.inkMuted.withOpacity(0.6),
+                            fontSize: 13,
+                          ),
+                          border: InputBorder.none,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 11,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 10),
                   GestureDetector(
                     onTap: _isSending ? null : _submitComment,
-                    child: Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF7B5EA7),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 150),
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        gradient: _isSending
+                            ? null
+                            : const LinearGradient(
+                                colors: [_T.primary, _T.medium],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                        color: _isSending ? _T.soft : null,
                         shape: BoxShape.circle,
+                        boxShadow: _isSending
+                            ? []
+                            : [
+                                BoxShadow(
+                                  color: _T.primary.withOpacity(0.35),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ],
                       ),
                       child: _isSending
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
+                          ? Padding(
+                              padding: const EdgeInsets.all(12),
                               child: CircularProgressIndicator(
-                                color: Colors.white,
+                                color: _T.primary,
                                 strokeWidth: 2,
                               ),
                             )
                           : const Icon(
                               Icons.send_rounded,
                               color: Colors.white,
-                              size: 20,
+                              size: 18,
                             ),
                     ),
                   ),
@@ -1025,432 +1556,134 @@ class _CommentSheetState extends State<_CommentSheet> {
     required bool isReply,
   }) {
     final bool isOwnComment =
-        (comment['psychologist_id'] == currentUserId ||
-        comment['parent_id'] == currentUserId);
-    final bool isPostOwner = (widget.postOwnerId == currentUserId);
+        comment['psychologist_id'] == currentUserId ||
+        comment['parent_id'] == currentUserId;
+    final bool isPostOwner = widget.postOwnerId == currentUserId;
     final bool canDelete = isOwnComment || isPostOwner;
+    final bool isPsych = comment['psychologist_id'] != null;
+    final String authorLabel = isPsych
+        ? (comment['psychologist_id'] == currentUserId ? "You" : "Psychologist")
+        : "Parent";
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CircleAvatar(
-            radius: 14,
-            backgroundColor: const Color(0xFFA688D4),
-            child: Icon(
-              comment['psychologist_id'] != null
-                  ? Icons.psychology
-                  : Icons.person,
-              size: 14,
-              color: Colors.white,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF0EBF9),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        comment['psychologist_id'] != null
-                            ? (comment['psychologist_id'] == currentUserId
-                                  ? "You"
-                                  : "Psychologist")
-                            : "Parent",
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF2D1B5E),
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        comment['comment_content'] ?? "",
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: Colors.black87,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(left: 4, top: 4),
-                  child: Row(
-                    children: [
-                      if (!isReply)
-                        GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              _replyingToId = comment['comment_id'];
-                              _replyingToName =
-                                  comment['psychologist_id'] != null
-                                  ? "Psychologist"
-                                  : "Parent";
-                            });
-                          },
-                          child: const Text(
-                            "Reply",
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF7B5EA7),
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      if (canDelete) ...[
-                        if (!isReply) const SizedBox(width: 16),
-                        GestureDetector(
-                          onTap: () => _deleteComment(comment['comment_id']),
-                          child: const Text(
-                            "Delete",
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Colors.red,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-=======
->>>>>>> de52abd6181ab7260189b8888d348e911d0bd281
-}
-
-class _CommentSheet extends StatefulWidget {
-  final int postId;
-  final String? postOwnerId;
-  final SupabaseClient supabase;
-  const _CommentSheet({
-    required this.postId,
-    this.postOwnerId,
-    required this.supabase,
-  });
-
-  @override
-  State<_CommentSheet> createState() => _CommentSheetState();
-}
-
-class _CommentSheetState extends State<_CommentSheet> {
-  final TextEditingController _commentController = TextEditingController();
-  int? _replyingToId;
-  String? _replyingToName;
-  bool _isSending = false;
-
-  Future<void> _submitComment() async {
-    final content = _commentController.text.trim();
-    if (content.isEmpty) return;
-
-    setState(() => _isSending = true);
-    try {
-      final userId = widget.supabase.auth.currentUser?.id;
-      await widget.supabase.from('tbl_comment').insert({
-        'post_id': widget.postId,
-        'psychologist_id': userId,
-        'comment_content': content,
-        'parent_comment_id': _replyingToId,
-      });
-      _commentController.clear();
-      setState(() {
-        _replyingToId = null;
-        _replyingToName = null;
-      });
-    } catch (e) {
-      debugPrint("Comment Error: $e");
-    } finally {
-      setState(() => _isSending = false);
-    }
-  }
-
-  Future<void> _deleteComment(int commentId) async {
-    try {
-      await widget.supabase
-          .from('tbl_comment')
-          .delete()
-          .eq('comment_id', commentId);
-    } catch (e) {
-      debugPrint("Delete Error: $e");
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final userId = widget.supabase.auth.currentUser?.id;
-
-    return Container(
-      height: MediaQuery.of(context).size.height * 0.75,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      child: Column(
-        children: [
+          // Avatar
           Container(
-            width: 40,
-            height: 4,
-            margin: const EdgeInsets.symmetric(vertical: 12),
+            padding: const EdgeInsets.all(1.5),
             decoration: BoxDecoration(
-              color: const Color(0xFFE6DDF5),
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              children: [
-                Text(
-                  "Comments",
-                  style: GoogleFonts.playfairDisplay(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: const Color(0xFF2D1B5E),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 24),
-          Expanded(
-            child: StreamBuilder<List<Map<String, dynamic>>>(
-              stream: widget.supabase
-                  .from('tbl_comment')
-                  .stream(primaryKey: ['comment_id'])
-                  .eq('post_id', widget.postId)
-                  .order('comment_id', ascending: true),
-              builder: (context, snapshot) {
-                if (!snapshot.hasData) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                final allComments = snapshot.data!;
-                final rootComments = allComments
-                    .where((c) => c['parent_comment_id'] == null)
-                    .toList();
-
-                if (rootComments.isEmpty) {
-                  return Center(
-                    child: Text(
-                      "No comments yet",
-                      style: TextStyle(color: Colors.grey[400]),
-                    ),
-                  );
-                }
-
-                return ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  itemCount: rootComments.length,
-                  itemBuilder: (context, index) {
-                    final comment = rootComments[index];
-                    final replies = allComments
-                        .where(
-                          (c) => c['parent_comment_id'] == comment['comment_id'],
-                        )
-                        .toList();
-
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _buildCommentItem(comment, userId, isReply: false),
-                        ...replies.map(
-                          (r) => Padding(
-                            padding: const EdgeInsets.only(left: 32),
-                            child: _buildCommentItem(r, userId, isReply: true),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-          if (_replyingToId != null)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-              color: const Color(0xFFF0EBF9),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      "Replying to $_replyingToName",
-                      style: const TextStyle(fontSize: 12, color: Color(0xFF7B5EA7)),
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: () => setState(() {
-                      _replyingToId = null;
-                      _replyingToName = null;
-                    }),
-                    child: const Icon(Icons.close, size: 16, color: Colors.grey),
-                  ),
-                ],
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                colors: isPsych
+                    ? [_T.primary, _T.medium]
+                    : [_T.soft, _T.medium],
               ),
             ),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _commentController,
-                      decoration: InputDecoration(
-                        hintText: "Add a comment...",
-                        filled: true,
-                        fillColor: const Color(0xFFF0EBF9),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 10,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(20),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  GestureDetector(
-                    onTap: _isSending ? null : _submitComment,
-                    child: Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF7B5EA7),
-                        shape: BoxShape.circle,
-                      ),
-                      child: _isSending
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                color: Colors.white,
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : const Icon(Icons.send_rounded, color: Colors.white, size: 20),
-                    ),
-                  ),
-                ],
+            child: CircleAvatar(
+              radius: isReply ? 12 : 14,
+              backgroundColor: isPsych ? _T.primary.withOpacity(0.12) : _T.soft,
+              child: Icon(
+                isPsych ? Icons.psychology_rounded : Icons.person_rounded,
+                size: isReply ? 11 : 13,
+                color: isPsych ? _T.primary : _T.inkMuted,
               ),
             ),
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCommentItem(
-    Map<String, dynamic> comment,
-    String? currentUserId, {
-    required bool isReply,
-  }) {
-    final bool isOwnComment = (comment['psychologist_id'] == currentUserId ||
-        comment['parent_id'] == currentUserId);
-    final bool isPostOwner = (widget.postOwnerId == currentUserId);
-    final bool canDelete = isOwnComment || isPostOwner;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          CircleAvatar(
-            radius: 14,
-            backgroundColor: const Color(0xFFA688D4),
-            child: Icon(
-              comment['psychologist_id'] != null
-                  ? Icons.psychology
-                  : Icons.person,
-              size: 14,
-              color: Colors.white,
-            ),
-          ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 9),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // Bubble
                 Container(
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF0EBF9),
-                    borderRadius: BorderRadius.circular(12),
+                    color: isOwnComment
+                        ? _T.primary.withOpacity(0.07)
+                        : _T.background,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: isOwnComment
+                          ? _T.primary.withOpacity(0.2)
+                          : _T.rule,
+                    ),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        comment['psychologist_id'] != null
-                            ? (comment['psychologist_id'] == currentUserId
-                                ? "You"
-                                : "Psychologist")
-                            : "Parent",
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF2D1B5E),
+                        authorLabel,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: isPsych ? _T.primary : _T.inkDark,
                         ),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 3),
                       Text(
                         comment['comment_content'] ?? "",
-                        style: const TextStyle(fontSize: 13, color: Colors.black87),
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: _T.inkDark,
+                          height: 1.4,
+                        ),
                       ),
                     ],
                   ),
                 ),
+                // Actions
                 Padding(
-                  padding: const EdgeInsets.only(left: 4, top: 4),
+                  padding: const EdgeInsets.only(left: 6, top: 5),
                   child: Row(
                     children: [
                       if (!isReply)
                         GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              _replyingToId = comment['comment_id'];
-                              _replyingToName = comment['psychologist_id'] != null
-                                  ? "Psychologist"
-                                  : "Parent";
-                            });
-                          },
-                          child: const Text(
-                            "Reply",
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF7B5EA7),
-                              fontWeight: FontWeight.bold,
-                            ),
+                          onTap: () => setState(() {
+                            _replyingToId = comment['comment_id'];
+                            _replyingToName = authorLabel;
+                          }),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.reply_rounded,
+                                size: 11,
+                                color: _T.primary,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                "Reply",
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: _T.primary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       if (canDelete) ...[
-                        if (!isReply) const SizedBox(width: 16),
+                        if (!isReply) const SizedBox(width: 14),
                         GestureDetector(
                           onTap: () => _deleteComment(comment['comment_id']),
-                          child: const Text(
-                            "Delete",
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Colors.red,
-                              fontWeight: FontWeight.bold,
-                            ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.delete_outline_rounded,
+                                size: 11,
+                                color: Colors.redAccent,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                "Delete",
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: Colors.redAccent,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -1464,3 +1697,4 @@ class _CommentSheetState extends State<_CommentSheet> {
       ),
     );
   }
+}

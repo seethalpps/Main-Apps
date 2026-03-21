@@ -54,8 +54,8 @@ class _googleState extends State<google> {
               color: Colors.black,
               tabs: [
                 GButton(icon: LineIcons.home, text: 'Home'),
-                GButton(icon: LineIcons.comments, text: 'Post'),
-                GButton(icon: LineIcons.search, text: 'Search'),
+                GButton(icon: LineIcons.users, text: 'Community'),
+                GButton(icon: LineIcons.stethoscope, text: 'Psychologists'),
                 GButton(icon: LineIcons.user, text: 'Profile'),
               ],
               selectedIndex: _selectedIndex,

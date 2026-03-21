@@ -1,6 +1,8 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:parent_app/childprofile.dart';
 
 class Editchild extends StatefulWidget {
@@ -20,6 +22,12 @@ class _EditchildState extends State<Editchild>
   late TextEditingController _notesController;
 
   String? _selectedGender;
+
+  // --- New Logic for Multiple Documents ---
+  List<String> _existingDocUrls = []; // Files already on server
+  List<PlatformFile> _newFiles = []; // Newly picked local files
+  List<String> _urlsToDelete = []; // Tracks what to delete from Storage on save
+
   bool _isLoading = false;
 
   // ── Soft Lavender Palette ────────────────────────────────────────────────────
@@ -32,7 +40,7 @@ class _EditchildState extends State<Editchild>
   static const Color inkDark = Color(0xFF2D1B5E);
   static const Color inkMuted = Color(0xFF7B6A9A);
   static const Color rule = Color(0xFFE6DDF5);
-  // ────────────────────────────────────────────────────────────────────────────
+  static const Color success = Color(0xFF4CAF50);
 
   late AnimationController _animController;
   late Animation<double> _fadeAnim;
@@ -49,7 +57,12 @@ class _EditchildState extends State<Editchild>
       text: widget.childData['child_notes'],
     );
 
-    // Pre-select gender from existing data
+    // Parse existing docs from comma separated string
+    String? docs = widget.childData['child_docs'];
+    if (docs != null && docs.isNotEmpty) {
+      _existingDocUrls = docs.split(',').where((s) => s.isNotEmpty).toList();
+    }
+
     final existing = widget.childData['child_gender']?.toString();
     if (existing != null && ['Male', 'Female', 'Other'].contains(existing)) {
       _selectedGender = existing;
@@ -76,24 +89,34 @@ class _EditchildState extends State<Editchild>
     super.dispose();
   }
 
+  Future<void> _pickDocument() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf', 'jpg', 'png', 'doc', 'docx'],
+      allowMultiple: true,
+    );
+
+    if (result != null) {
+      setState(() => _newFiles.addAll(result.files));
+    }
+  }
+
   Future<void> _selectDate() async {
     final DateTime? picked = await showDatePicker(
       context: context,
       initialDate: DateTime.tryParse(_dobController.text) ?? DateTime.now(),
       firstDate: DateTime(1995),
       lastDate: DateTime.now(),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: primary,
-              onPrimary: Colors.white,
-              onSurface: inkDark,
-            ),
+      builder: (context, child) => Theme(
+        data: Theme.of(context).copyWith(
+          colorScheme: const ColorScheme.light(
+            primary: primary,
+            onPrimary: Colors.white,
+            onSurface: inkDark,
           ),
-          child: child!,
-        );
-      },
+        ),
+        child: child!,
+      ),
     );
     if (picked != null) {
       setState(() {
@@ -103,6 +126,19 @@ class _EditchildState extends State<Editchild>
     }
   }
 
+  // Helper to extract bucket path from a Public URL
+  String _extractPathFromUrl(String url) {
+    Uri uri = Uri.parse(url);
+    // Usually: .../storage/v1/object/public/child_docs/USER_ID/FILENAME
+    // We need: USER_ID/FILENAME
+    List<String> segments = uri.pathSegments;
+    int index = segments.indexOf('child_docs');
+    if (index != -1 && index + 1 < segments.length) {
+      return segments.sublist(index + 1).join('/');
+    }
+    return segments.last;
+  }
+
   Future<void> _updateChild() async {
     if (_nameController.text.isEmpty || _dobController.text.isEmpty) {
       _showSnackBar("Name and Date of Birth are required", isError: true);
@@ -110,6 +146,27 @@ class _EditchildState extends State<Editchild>
     }
     setState(() => _isLoading = true);
     try {
+      final user = supabase.auth.currentUser;
+      if (user == null) throw Exception("User not authenticated");
+
+      List<String> finalUrls = List.from(_existingDocUrls);
+
+      // 1. Upload NEW files
+      for (var pickedFile in _newFiles) {
+        if (pickedFile.path != null) {
+          final file = File(pickedFile.path!);
+          final fileName =
+              '${DateTime.now().millisecondsSinceEpoch}_${pickedFile.name}';
+          final path = 'child_docs/${user.id}/$fileName';
+
+          await supabase.storage.from('child_docs').upload(path, file);
+          final publicUrl = supabase.storage
+              .from('child_docs')
+              .getPublicUrl(path);
+          finalUrls.add(publicUrl);
+        }
+      }
+
       final updatedData = {
         'child_id': widget.childData['child_id'],
         'parent_id': widget.childData['parent_id'],
@@ -117,12 +174,22 @@ class _EditchildState extends State<Editchild>
         'child_gender': _selectedGender ?? widget.childData['child_gender'],
         'child_dob': _dobController.text,
         'child_notes': _notesController.text.trim(),
+        'child_docs': finalUrls.join(','),
       };
 
+      // 2. Update Database
       await supabase
           .from('tbl_child')
           .update(updatedData)
           .eq('child_id', widget.childData['child_id']);
+
+      // 3. Clean up deleted files from Storage
+      if (_urlsToDelete.isNotEmpty) {
+        final List<String> pathsToDelete = _urlsToDelete
+            .map((u) => _extractPathFromUrl(u))
+            .toList();
+        await supabase.storage.from('child_docs').remove(pathsToDelete);
+      }
 
       if (mounted) {
         _showSnackBar("Profile updated successfully!");
@@ -176,26 +243,7 @@ class _EditchildState extends State<Editchild>
       appBar: AppBar(
         backgroundColor: background,
         elevation: 0,
-        scrolledUnderElevation: 0,
-        centerTitle: true,
-        leading: Padding(
-          padding: const EdgeInsets.all(10),
-          child: GestureDetector(
-            onTap: () => Navigator.pop(context),
-            child: Container(
-              decoration: BoxDecoration(
-                color: surface,
-                shape: BoxShape.circle,
-                border: Border.all(color: rule),
-              ),
-              child: const Icon(
-                Icons.arrow_back_ios_new_rounded,
-                color: primary,
-                size: 15,
-              ),
-            ),
-          ),
-        ),
+        leading: _buildBackButton(),
         title: Text(
           "Edit Profile",
           style: GoogleFonts.playfairDisplay(
@@ -212,21 +260,14 @@ class _EditchildState extends State<Editchild>
           child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 22),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: 12),
-
-                // ── Child identity card ──────────────────────────────────────
                 _buildIdentityCard(initials, name),
                 const SizedBox(height: 32),
-
-                // ── Form ────────────────────────────────────────────────────
                 _buildSectionRule("EDIT DETAILS"),
                 const SizedBox(height: 20),
                 _buildFormCard(),
                 const SizedBox(height: 32),
-
-                // ── Save button ──────────────────────────────────────────────
                 _buildSaveButton(),
                 const SizedBox(height: 48),
               ],
@@ -237,12 +278,30 @@ class _EditchildState extends State<Editchild>
     );
   }
 
-  // ─── IDENTITY CARD ───────────────────────────────────────────────────────────
+  Widget _buildBackButton() {
+    return Padding(
+      padding: const EdgeInsets.all(10),
+      child: GestureDetector(
+        onTap: () => Navigator.pop(context),
+        child: Container(
+          decoration: BoxDecoration(
+            color: surface,
+            shape: BoxShape.circle,
+            border: Border.all(color: rule),
+          ),
+          child: const Icon(
+            Icons.arrow_back_ios_new_rounded,
+            color: primary,
+            size: 15,
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _buildIdentityCard(String initials, String name) {
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: surface,
         borderRadius: BorderRadius.circular(22),
@@ -261,11 +320,7 @@ class _EditchildState extends State<Editchild>
             width: 60,
             height: 60,
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [medium, primary],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
+              gradient: const LinearGradient(colors: [medium, primary]),
               borderRadius: BorderRadius.circular(18),
             ),
             child: Center(
@@ -292,52 +347,17 @@ class _EditchildState extends State<Editchild>
                     color: inkDark,
                   ),
                 ),
-                const SizedBox(height: 4),
                 const Text(
-                  "Update this child's profile details below",
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: inkMuted,
-                    height: 1.4,
-                  ),
+                  "Update child's details and medical records",
+                  style: TextStyle(fontSize: 12, color: inkMuted),
                 ),
               ],
             ),
-          ),
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: soft,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Icon(Icons.edit_outlined, color: primary, size: 16),
           ),
         ],
       ),
     );
   }
-
-  // ─── SECTION RULE ────────────────────────────────────────────────────────────
-
-  Widget _buildSectionRule(String label) {
-    return Row(
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w800,
-            color: inkMuted,
-            letterSpacing: 2.5,
-          ),
-        ),
-        const SizedBox(width: 12),
-        const Expanded(child: Divider(color: rule, thickness: 1)),
-      ],
-    );
-  }
-
-  // ─── FORM CARD ───────────────────────────────────────────────────────────────
 
   Widget _buildFormCard() {
     return Container(
@@ -346,13 +366,6 @@ class _EditchildState extends State<Editchild>
         color: surface,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(color: rule),
-        boxShadow: [
-          BoxShadow(
-            color: primary.withOpacity(0.06),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -360,33 +373,33 @@ class _EditchildState extends State<Editchild>
           _fieldLabel("Full Name"),
           _buildTextField(
             controller: _nameController,
-            hint: "Child's full name",
-            icon: Icons.person_outline_rounded,
+            hint: "Full name",
+            icon: Icons.person_outline,
           ),
           const SizedBox(height: 20),
-
           _fieldLabel("Gender"),
           _buildGenderSelector(),
           const SizedBox(height: 20),
-
           _fieldLabel("Date of Birth"),
           GestureDetector(
             onTap: _selectDate,
             child: AbsorbPointer(
               child: _buildTextField(
                 controller: _dobController,
-                hint: "Select date of birth",
+                hint: "DOB",
                 icon: Icons.calendar_today_outlined,
               ),
             ),
           ),
           const SizedBox(height: 20),
-
+          _fieldLabel("Medical Documents"),
+          _buildDocPickerUI(),
+          const SizedBox(height: 20),
           _fieldLabel("Health Notes"),
           _buildTextField(
             controller: _notesController,
-            hint: "Any allergies, special needs, or observations...",
-            icon: Icons.notes_rounded,
+            hint: "Notes...",
+            icon: Icons.notes,
             maxLines: 3,
           ),
         ],
@@ -394,20 +407,114 @@ class _EditchildState extends State<Editchild>
     );
   }
 
-  Widget _fieldLabel(String label) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 2, bottom: 8),
-      child: Text(
-        label,
-        style: const TextStyle(
-          fontSize: 12.5,
-          fontWeight: FontWeight.w800,
-          color: inkMuted,
-          letterSpacing: 0.3,
+  Widget _buildDocPickerUI() {
+    return Column(
+      children: [
+        GestureDetector(
+          onTap: _pickDocument,
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: background,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: rule),
+            ),
+            child: const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.upload_file, color: primary, size: 20),
+                SizedBox(width: 12),
+                Text(
+                  "Add Documents",
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: primary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
+        const SizedBox(height: 12),
+        // List Existing files
+        ..._existingDocUrls.map(
+          (url) => _buildFileTile(
+            label: url.split('/').last.split('?').first,
+            isNew: false,
+            onDelete: () => setState(() {
+              _urlsToDelete.add(url);
+              _existingDocUrls.remove(url);
+            }),
+          ),
+        ),
+        // List Newly picked files
+        ..._newFiles.map(
+          (file) => _buildFileTile(
+            label: file.name,
+            isNew: true,
+            onDelete: () => setState(() => _newFiles.remove(file)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFileTile({
+    required String label,
+    required bool isNew,
+    required VoidCallback onDelete,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: background.withOpacity(0.5),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: rule),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isNew ? Icons.cloud_upload : Icons.description,
+            size: 18,
+            color: isNew ? success : medium,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 12, color: inkDark),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          IconButton(
+            onPressed: onDelete,
+            icon: const Icon(
+              Icons.remove_circle_outline,
+              color: Colors.redAccent,
+              size: 20,
+            ),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+          ),
+        ],
       ),
     );
   }
+
+  Widget _fieldLabel(String label) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Text(
+      label,
+      style: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w800,
+        color: inkMuted,
+      ),
+    ),
+  );
 
   Widget _buildTextField({
     required TextEditingController controller,
@@ -418,68 +525,42 @@ class _EditchildState extends State<Editchild>
     return TextFormField(
       controller: controller,
       maxLines: maxLines,
-      style: const TextStyle(
-        fontSize: 14.5,
-        color: inkDark,
-        fontWeight: FontWeight.w500,
-      ),
       decoration: InputDecoration(
-        hintText: hint,
-        hintStyle: TextStyle(
-          color: inkMuted.withOpacity(0.5),
-          fontSize: 13.5,
-          fontWeight: FontWeight.w400,
-        ),
-        prefixIcon: Padding(
-          padding: const EdgeInsets.only(left: 14, right: 10),
-          child: Icon(icon, color: medium, size: 18),
-        ),
-        prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+        prefixIcon: Icon(icon, color: medium, size: 18),
         filled: true,
         fillColor: background,
-        contentPadding: const EdgeInsets.symmetric(
-          vertical: 16,
-          horizontal: 16,
-        ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: rule, width: 1),
+          borderSide: const BorderSide(color: rule),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: primary, width: 1.5),
+          borderSide: const BorderSide(color: primary),
         ),
       ),
     );
   }
 
   Widget _buildGenderSelector() {
-    const genders = ["Male", "Female", "Other"];
     return Row(
-      children: genders.map((g) {
-        final isSelected = _selectedGender == g;
+      children: ["Male", "Female", "Other"].map((g) {
+        bool sel = _selectedGender == g;
         return Expanded(
           child: GestureDetector(
             onTap: () => setState(() => _selectedGender = g),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              margin: EdgeInsets.only(right: g != "Other" ? 10 : 0),
-              padding: const EdgeInsets.symmetric(vertical: 13),
+            child: Container(
+              margin: const EdgeInsets.only(right: 8),
+              padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: isSelected ? primary : background,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: isSelected ? primary : rule,
-                  width: isSelected ? 1.5 : 1,
-                ),
+                color: sel ? primary : background,
+                borderRadius: BorderRadius.circular(12),
               ),
               child: Center(
                 child: Text(
                   g,
                   style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: isSelected ? Colors.white : inkMuted,
+                    color: sel ? Colors.white : inkMuted,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
               ),
@@ -490,64 +571,47 @@ class _EditchildState extends State<Editchild>
     );
   }
 
-  // ─── SAVE BUTTON ─────────────────────────────────────────────────────────────
-
   Widget _buildSaveButton() {
     return GestureDetector(
       onTap: _isLoading ? null : _updateChild,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
+      child: Container(
         width: double.infinity,
-        height: 58,
+        height: 56,
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: _isLoading
-                ? [primary.withOpacity(0.5), medium.withOpacity(0.5)]
-                : [deep, primary],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
+          gradient: const LinearGradient(colors: [deep, primary]),
           borderRadius: BorderRadius.circular(18),
-          boxShadow: [
-            BoxShadow(
-              color: primary.withOpacity(0.3),
-              blurRadius: 20,
-              offset: const Offset(0, 8),
-            ),
-          ],
         ),
         child: Center(
           child: _isLoading
-              ? const SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(
+              ? const CircularProgressIndicator(color: Colors.white)
+              : Text(
+                  "Save Changes",
+                  style: GoogleFonts.playfairDisplay(
                     color: Colors.white,
-                    strokeWidth: 2,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
                   ),
-                )
-              : Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(
-                      Icons.check_circle_outline_rounded,
-                      color: Colors.white,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      "Save Changes",
-                      style: GoogleFonts.playfairDisplay(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                        letterSpacing: 0.2,
-                      ),
-                    ),
-                  ],
                 ),
         ),
       ),
+    );
+  }
+
+  Widget _buildSectionRule(String label) {
+    return Row(
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w800,
+            color: inkMuted,
+            letterSpacing: 2,
+          ),
+        ),
+        const SizedBox(width: 12),
+        const Expanded(child: Divider(color: rule)),
+      ],
     );
   }
 }
